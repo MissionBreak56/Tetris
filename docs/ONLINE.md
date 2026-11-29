@@ -83,3 +83,10 @@ No online não há pausa unilateral (o oponente continuaria jogando). O fluxo é
 Ao aceitar, os DOIS congelam (a simulação só para de avançar ticks, como na queda de conexão, então não há dessincronia) e abrem o menu **Pausa online**.
 Cada um toca em **Continuar** (`rdy`); quem toca primeiro vê "aguardando", o outro vê "✔ [nome] está pronto!". A partida só volta quando os dois estiverem prontos.
 Depois de uma reconexão, `sync` reconcilia o estado (mensagens podem se perder na queda). Pedidos cruzados pausam direto. Abandonar durante a pausa encerra a partida normalmente.
+
+## Duração da partida (v1.9.2+, protocolo 8)
+O **anfitrião** escolhe a duração no lobby (campo em minutos: padrão **10**, de **1 a 60**; acima de 60 vira 60; vazio/0 não inicia). A duração vai no `start`
+(`{k:'start', seed, sid, mins}`) e os **dois** aparelhos usam o mesmo limite de ticks (`mins × 3600`, 60 ticks/s) em `Versus.limit` (o antigo `MAX_TICKS` de 5 min continua sendo o padrão dos modos locais).
+O convidado só aceita `start` com `mins` inteiro de 1 a 60 (senão ignora). A revanche mantém a duração enquanto a conexão durar; ao desconectar volta a 10.
+Como mudou o início da partida, `PROTO` passou de 7 para **8**: versões antigas são recusadas com "outra versão do jogo" (em vez de jogarem durações diferentes e dessincronizarem).
+No fim do tempo o vencedor segue a regra de sempre (`Versus.decide`: quem não perdeu, depois ataques enviados, depois pontos).

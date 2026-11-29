@@ -21,10 +21,14 @@ const Lan = {
 // Faixas aceitas: redes privadas (RFC1918 + link-local) e de VPN (Tailscale/CGNAT 100.64–127.x e Hamachi 25.x).
 const PRIVATE_NET = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|25\.\d{1,3}\.\d{1,3}\.\d{1,3})$/;
 const Net = {
-  PROTO: 7, PORT: 47600, MAX_LINE: 16384, HS_MS: 5000, DEAD_MS: 7000, DEAD_PLAY_MS: 5000, GRACE_MS: 20000, RC_RETRY_MS: 1000, MAX_LOG: 3000, HASH_EVERY: 120,
+  PROTO: 8, PORT: 47600, MAX_LINE: 16384, HS_MS: 5000, DEAD_MS: 7000, DEAD_PLAY_MS: 5000, GRACE_MS: 20000, RC_RETRY_MS: 1000, MAX_LOG: 3000, HASH_EVERY: 120,
   T: null, role: null, sentU: -1, st: 'idle', peer: null, hosts: [], ip: '', ips: [], rtts: [], hbN: 0, err: '', lastRx: 0, hsAt: 0, lastSend: 0, lastSentTick: -9, timer: null, onChange: null, name: '', info: '',
   ready: false, peerReady: false, sid: '', txSeq: 0, rxSeq: -1, peerAck: -1, msgLog: [], joinIp: '', joinPort: 0, beatAt: 0, rcAt: 0, rcNext: 0, rcBusy: false, rcTries: 0, rcWhy: '', resumes: 0,
   /* ---- pausa combinada: um lado pede, o outro aceita; congela nos DOIS e só volta quando os dois saírem do menu de pausa ---- */
+  // duração da partida online: o ANFITRIÃO escolhe (1 a 60 min, padrão 10) e manda no 'start'; os dois usam o mesmo limite de ticks (60 por segundo)
+  MINS_DEFAULT: 10, MINS_MIN: 1, MINS_MAX: 60, mins: 10,
+  /** Minutos válidos (1–60) a partir do que foi digitado; acima de 60 vira 60; vazio/zero/não numérico = null. */
+  parseMins(v) { const t = String(v == null ? '' : v).trim(); if (!/^\d{1,4}$/.test(t)) return null; const n = parseInt(t, 10); return n < this.MINS_MIN ? null : Math.min(n, this.MINS_MAX); },
   pz: { st: 'none', me: false, peer: false, at: 0, note: '' }, PZ_WAIT_MS: 15000,
   now() { return Date.now(); },
   tr() { return this.T || Lan; },
@@ -33,7 +37,7 @@ const Net = {
   connected() { return ['handshake', 'lobby', 'playing', 'reconnecting', 'ended'].includes(this.st); },
   validIp(ip) { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip).trim()); return !!m && m.slice(1).every((x) => +x <= 255) && PRIVATE_NET.test(String(ip).trim()); },
   stopTimer() { if (this.timer) { clearInterval(this.timer); this.timer = null; } },
-  reset() { this._limReset(); this.pzClear(); this.stopTimer(); this.ready = false; this.peerReady = false; this.sid = ''; this.txSeq = 0; this.rxSeq = -1; this.peerAck = -1; this.msgLog = []; this.rcBusy = false; this.beatAt = 0; this.role = null; this.peer = null; this.hosts = []; this.ip = ''; this.ips = []; this.rtts = []; this.err = ''; this.st = 'idle'; },
+  reset() { this.mins = this.MINS_DEFAULT; this._limReset(); this.pzClear(); this.stopTimer(); this.ready = false; this.peerReady = false; this.sid = ''; this.txSeq = 0; this.rxSeq = -1; this.peerAck = -1; this.msgLog = []; this.rcBusy = false; this.beatAt = 0; this.role = null; this.peer = null; this.hosts = []; this.ip = ''; this.ips = []; this.rtts = []; this.err = ''; this.st = 'idle'; },
   /** Encerra tudo: avisa o outro lado (se conectado) e fecha o socket. */
   disconnect() {
     if (this.connected()) this.send({ k: 'bye' });
@@ -108,7 +112,7 @@ const Net = {
       case 'rs': return Number.isInteger(m.a) && m.a >= 0;
       case 'h': return Number.isInteger(m.t) && typeof m.h === 'string' && m.h.length <= 16;
       case 'pz': return typeof m.t === 'string' && m.t.length <= 8 && str(m.s, 8) && (m.r == null || typeof m.r === 'boolean');
-      case 'start': return typeof m.sid === 'string' && m.sid.length <= 64;
+      case 'start': return typeof m.sid === 'string' && m.sid.length <= 64 && Number.isInteger(m.mins) && m.mins >= 1 && m.mins <= 60;
       default: return true;
     }
   },
@@ -130,7 +134,8 @@ const Net = {
     if (m.k === 'start') {
       if (this.role !== 'client' || !['lobby', 'ended'].includes(this.st)) return;
       if (!Number.isInteger(m.seed) || m.seed < 0 || m.seed > 4294967295 || typeof m.sid !== 'string' || !/^[0-9a-f]{8,32}$/.test(m.sid)) return;
-      this.beginMatch(m.seed, m.sid);
+      if (!Number.isInteger(m.mins) || m.mins < this.MINS_MIN || m.mins > this.MINS_MAX) return;                   // duração inválida: ignora o início
+      this.mins = m.mins; this.beginMatch(m.seed, m.sid, m.mins);
     } else if (m.k === 'again') { if (['playing', 'ended'].includes(this.st)) { this.peerReady = true; this.checkRematch(); Social.refreshEnd(); } }       // revanche: os DOIS precisam querer
     else if (m.k === 'emote') Social.onEmote(m);
     else if (m.k === 'in') { if (this.st === 'playing' && Versus.net) this.onIn(m); }
@@ -181,15 +186,16 @@ const Net = {
   startMatch() {                                                // só o anfitrião
     if (this.role !== 'host' || !this.peer || !['lobby', 'ended'].includes(this.st)) return false;
     const seed = (Math.random() * 4294967296) >>> 0, sid = this.newSid();
-    this.send({ k: 'start', seed, sid }); this.beginMatch(seed, sid); return true;
+    const mins = this.parseMins(this.mins) || this.MINS_DEFAULT;
+    this.send({ k: 'start', seed, sid, mins }); this.beginMatch(seed, sid, mins); return true;
   },
   newSid() { let x = ''; for (let i = 0; i < 4; i++) x += ((Math.random() * 4294967296) >>> 0).toString(16).padStart(8, '0'); return x; },
-  beginMatch(seed, sid) {
+  beginMatch(seed, sid, mins) {
     this.pzClear(); this.sid = sid || this.newSid(); this.txSeq = 0; this.rxSeq = -1; this.peerAck = -1; this.msgLog = []; this.rcBusy = false; this.resumes = 0;
     this.ready = false; this.peerReady = false;
     const host = this.role === 'host', me = { kind: 'human', name: this.name || Profile.cur().name, av: Profile.avatarIdx(Profile.cur()) }, op = { kind: 'human', name: this.peer.name, av: this.peer.av };
     this.st = 'playing'; this.lastSentTick = -9; this.sentU = -1; Sheet.stack = [];
-    Versus.start({ seed, players: host ? [me, op] : [op, me], net: { local: host ? 0 : 1 } });
+    Versus.start({ seed, players: host ? [me, op] : [op, me], net: { local: host ? 0 : 1 }, maxTicks: (mins || this.MINS_DEFAULT) * 3600 });
   },
   /** Revanche: cada lado toca em "Revanche"; a partida só começa quando os DOIS estão prontos (o anfitrião inicia). */
   rematch() {
@@ -325,13 +331,17 @@ const Net = {
 };
 
 function openOnline() {
-  Net.onChange = () => { const top = Sheet.stack[Sheet.stack.length - 1]; if (top && top.title === 'Online (rede local)') Sheet.refresh(); };
+  Net.onChange = () => {
+    const top = Sheet.stack[Sheet.stack.length - 1]; if (!top || top.title !== 'Online (rede local)') return;
+    const ae = document.activeElement, typing = ae && ae.tagName === 'INPUT' && $('sheetBody').contains(ae);
+    if (typing && Net.shownSt === Net.st) return;               // só o ping mudou: não recria a tela enquanto a pessoa digita (o teclado fecharia)
+    Sheet.refresh();
+  };
   Sheet.push('Online (rede local)', (b) => {
-    const st = Net.st;
+    const st = Net.st; Net.shownSt = st;
     b.appendChild(h('div', { class: 'hint', text: 'Jogue contra outra pessoa no mesmo Wi-Fi (ou hotspot). Um cria a sala, o outro entra. Os dois precisam ter a mesma versão do app.' }));
     if (!Net.available()) { b.appendChild(h('div', { class: 'errs', text: 'Disponível somente no app Android (precisa de Wi-Fi na mesma rede).' })); return; }
     if (Net.err) b.appendChild(h('div', { class: 'errs', text: Net.err }));
-    const back = () => btn('Voltar', () => { Net.disconnect(); });
     if (st === 'idle' || st === 'error') {
       b.appendChild(btn('Criar sala', () => Net.host()));
       b.appendChild(btn('Procurar salas', () => Net.scan()));
@@ -346,17 +356,25 @@ function openOnline() {
       b.appendChild(h('div', { class: 'stat', text: st === 'scanning' ? 'Procurando salas…' : 'Busca concluída' }));
       Net.hosts.forEach((x) => b.appendChild(btn('Entrar: ' + x.name + ' (' + x.ip + ')', () => Net.join(x.ip, x.port))));
       if (st === 'scanned' && !Net.hosts.length) b.appendChild(h('div', { class: 'sub', text: 'Nenhuma sala encontrada. Confira se estão no mesmo Wi-Fi ou digite o IP.' }));
-      b.appendChild(btn('Procurar de novo', () => Net.scan())); manualJoin(b); b.appendChild(back());
+      b.appendChild(btn('Procurar de novo', () => Net.scan())); manualJoin(b);      // só o "Voltar" da tela (que também encerra a busca)
     } else if (st === 'connecting' || st === 'handshake') {
       b.appendChild(h('div', { class: 'stat', text: 'Conectando…' })); b.appendChild(btn('Cancelar', () => Net.disconnect()));
     } else if (st === 'lobby') {
       b.appendChild(h('div', { class: 'newrec', text: '✔ Conectado com ' + (Net.peer.av != null ? AVATARS[Net.peer.av] + ' ' : '') + Net.peer.name }));
       { const r = H2H.get(Net.peer.name); if (r.w + r.l + r.t > 0) b.appendChild(kv('Placar contra ' + Net.peer.name, r.w + ' × ' + r.l)); }
       { const p = Net.ping(); b.appendChild(kv('Ping', p == null ? 'medindo…' : Math.round(p) + ' ms')); b.appendChild(kv('Atraso dos seus comandos', '≈ 0 ms (previsão com correção)')); }
-      if (Net.role === 'host') b.appendChild(btn('▶ Iniciar partida', () => Net.startMatch())); else b.appendChild(h('div', { class: 'stat', text: 'Aguardando o anfitrião iniciar…' }));
+      if (Net.role === 'host') {
+        b.appendChild(h('div', { class: 'sub', text: 'Duração da partida em minutos (padrão ' + Net.MINS_DEFAULT + ', máximo ' + Net.MINS_MAX + ')' }));
+        const inp = h('input', { type: 'text', class: 'txt', inputmode: 'numeric', maxlength: '2', placeholder: 'Minutos (1 a ' + Net.MINS_MAX + ')' }); inp.value = String(Net.mins);
+        const err = h('div', { class: 'errs', text: '' });
+        inp.oninput = () => { let v = inp.value.replace(/\D/g, '').slice(0, 2); if (v !== '' && parseInt(v, 10) > Net.MINS_MAX) v = String(Net.MINS_MAX); if (v !== inp.value) inp.value = v; const n = Net.parseMins(v); if (n != null) { Net.mins = n; err.textContent = ''; } };
+        inp.onchange = () => { const n = Net.parseMins(inp.value); inp.value = String(n != null ? n : Net.mins); };
+        b.appendChild(inp); b.appendChild(err);
+        b.appendChild(btn('▶ Iniciar partida', () => { const n = Net.parseMins(inp.value); if (n == null) { err.textContent = 'Digite de ' + Net.MINS_MIN + ' a ' + Net.MINS_MAX + ' minutos'; return; } inp.value = String(n); Net.mins = n; Net.startMatch(); }));
+      } else b.appendChild(h('div', { class: 'stat', text: 'Aguardando o anfitrião iniciar… (ele escolhe a duração da partida)' }));
       b.appendChild(btn('Desconectar', () => Net.disconnect()));
     }
-  });
+  }, () => { if (['scanning', 'scanned', 'hosting', 'connecting', 'handshake', 'lobby'].includes(Net.st)) Net.disconnect(); });   // sair da tela encerra a busca/sala/conexão
 }
 function manualJoin(b) {
   const inp = h('input', { type: 'text', class: 'txt', placeholder: 'IP da sala (ex.: 192.168.0.10)', maxlength: '15', inputmode: 'decimal' });

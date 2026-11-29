@@ -29,7 +29,8 @@ const Versus = {
   /** cfg: { players:[{kind:'human'|'ai',name,level}, ...2], seed?, onEnd?(result), silent? } — humano sempre no índice 0 quando só há um. */
   create(cfg) {
     const seed = cfg.seed != null ? cfg.seed >>> 0 : (Math.random() * 4294967296) >>> 0;
-    this.cfg = cfg; this.pend = [0, 0]; this.sent = [0, 0]; this.gl = [0, 0]; this.ticks = 0; this.acc = 0; this.over = false; this.result = null; this.touch = [null, null];
+    this.cfg = cfg; this.limit = Number.isInteger(cfg.maxTicks) && cfg.maxTicks >= 3600 && cfg.maxTicks <= 216000 ? cfg.maxTicks : this.MAX_TICKS;   // duração da partida (online: escolhida pelo anfitrião, 1–60 min)
+    this.pend = [0, 0]; this.sent = [0, 0]; this.gl = [0, 0]; this.ticks = 0; this.acc = 0; this.over = false; this.result = null; this.touch = [null, null];
     this.rng = mkRng(seed ^ 0x9e3779b9); this.B = [];
     this.net = cfg.net ? { local: cfg.net.local, link: true, desyncs: 0, resyncT: null, resync: null, soft: [false, false], q: [{}, {}], remoteUpto: -1, out: [], snaps: {}, rb: null, endTick: null, nextH: Net.HASH_EVERY, hashes: {}, remoteHashes: {} } : null;
     this.layouts();
@@ -106,7 +107,7 @@ const Versus = {
     if (this.net) { this.netTick(); return; }
     this.ticks++;
     this.stepBoards();
-    if (this.B[0].overDone || this.B[1].overDone || this.ticks >= this.MAX_TICKS) this.finish();
+    if (this.B[0].overDone || this.B[1].overDone || this.ticks >= this.limit) this.finish();
   },
   /** Ritmo do relógio online: quem está ADIANTADO em relação ao oponente (por ex. depois de um engasgo dele) anda até 20% mais devagar até o excesso de adiantamento
       sumir, em vez de ficar encostado no limite da previsão para sempre ("Aguardando o oponente…" com o jogo fluindo). O adiantamento normal (≈ metade do ping + folga) não muda nada.
@@ -263,7 +264,7 @@ Versus.netApply = function (t) {
 Versus.netTick = function () {
   const n = this.net; n.snaps[this.ticks] = this.snap();
   this.netApply(this.ticks); this.ticks++; this.stepBoards();
-  if (n.endTick == null && (this.B[0].overDone || this.B[1].overDone || this.ticks >= this.MAX_TICKS)) n.endTick = this.ticks;
+  if (n.endTick == null && (this.B[0].overDone || this.B[1].overDone || this.ticks >= this.limit)) n.endTick = this.ticks;
   const low = Math.min(this.ticks - this.SNAP_WIN, n.nextH);
   for (const k of Object.keys(n.snaps)) if (+k < low) delete n.snaps[k];
   for (let i = 0; i < 2; i++) for (const k of Object.keys(n.q[i])) if (+k < low) delete n.q[i][k];
@@ -383,7 +384,7 @@ Versus.netRecvSync = function (m) {
   const live = this.ticks <= m.t;                                      // ainda não passei desse tick (típico do fim de partida): troco o estado na hora
   if (!live && !n.snaps[m.t]) return this.netAbort('Fora de sincronia (o estado do anfitrião chegou tarde)');
   n.snaps[m.t] = snap; n.resync = null;
-  if (live) { this.unsnap(snap, m.t); n.endTick = null; n.endSent = null; if (this.B[0].overDone || this.B[1].overDone || this.ticks >= this.MAX_TICKS) n.endTick = this.ticks; }
+  if (live) { this.unsnap(snap, m.t); n.endTick = null; n.endSent = null; if (this.B[0].overDone || this.B[1].overDone || this.ticks >= this.limit) n.endTick = this.ticks; }
   else { n.rb = n.rb == null ? m.t : Math.min(n.rb, m.t); n.endSent = null; }
   this.netResyncReset(m.t);
 };

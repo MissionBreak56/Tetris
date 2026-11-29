@@ -69,13 +69,13 @@ test('conexão: mensagens malformadas, grandes ou antes do hello são ignoradas'
   NetOf(h).host(); NetOf(h)._ev({ e: 'connected' });
   for (const junk of ['', 'x', '[]', '5', 'null', '{"k":5}', '{"k":"start","seed":1}', '{"k":"in","u":1,"e":[]}', 'x'.repeat(20000), '{"k":"hello","p":1,"eng":"E2"' ]) NetOf(h)._line(junk);
   assert.equal(NetOf(h).st, 'handshake'); assert.equal(NetOf(h).peer, null);
-  NetOf(h)._line(JSON.stringify({ k: 'hello', p: 7, eng: 'E3', name: '<b>Zé</b>\nMuito longo nome demais' }));
+  NetOf(h)._line(JSON.stringify({ k: 'hello', p: 8, eng: 'E3', name: '<b>Zé</b>\nMuito longo nome demais' }));
   assert.equal(NetOf(h).st, 'lobby'); assert.ok(!/[<>\n]/.test(NetOf(h).peer.name) && NetOf(h).peer.name.length <= 16);
-  NetOf(h)._line(JSON.stringify({ k: 'hello', p: 7, eng: 'E3', name: 'Outro' })); assert.notEqual(NetOf(h).peer.name, 'Outro', 'segundo hello ignorado');
+  NetOf(h)._line(JSON.stringify({ k: 'hello', p: 8, eng: 'E3', name: 'Outro' })); assert.notEqual(NetOf(h).peer.name, 'Outro', 'segundo hello ignorado');
 });
 test('conexão: nome igual ao seu recebe sufixo; tempo esgotado no aperto de mão desconecta', () => {
   const h = load(1); h.sb.__T = { available: () => true, host() {}, scan() {}, join() {}, close() {}, send() {} }; h.run('Net.T=__T');
-  NetOf(h).host(); NetOf(h)._ev({ e: 'connected' }); NetOf(h)._line(JSON.stringify({ k: 'hello', p: 7, eng: 'E3', name: 'Jogador 1' }));
+  NetOf(h).host(); NetOf(h)._ev({ e: 'connected' }); NetOf(h)._line(JSON.stringify({ k: 'hello', p: 8, eng: 'E3', name: 'Jogador 1' }));
   assert.equal(NetOf(h).peer.name, 'Jogador 1 (2)');
   const g = load(1); g.sb.__T = { available: () => true, host() {}, scan() {}, join() {}, close() {}, send() {} }; g.run('Net.T=__T');
   NetOf(g).host(); NetOf(g)._ev({ e: 'connected' }); let t = Date.now(); NetOf(g).now = () => t; NetOf(g).hsAt = t; t += 6000; NetOf(g).heartbeat();
@@ -933,4 +933,67 @@ test('BUG: "Retry" em outro modo recomeça o jogo (não pede revanche online só
 test('Tela final online continua mostrando o estado da revanche (Revanche → Aguardando)', () => {
   const P = onlineEnd(); assert.match(P.A.els.bRetry.textContent, /Revanche|Voltar ao menu/); assert.equal(P.A.els.bRetry.disabled, false);
   P.A.els.bRetry.onclick(); assert.equal(NetOf(P.A).ready, true); assert.equal(P.A.els.bRetry.textContent, 'Aguardando o oponente…'); assert.equal(P.A.els.bRetry.disabled, true);
+});
+
+/* ---------------- duração da partida online (1–60 min, padrão 10) e um único "Voltar" ---------------- */
+const findEl = (n, f) => { const o = []; (function w(c) { if (f(c)) o.push(c); (c.children || []).forEach(w); })(n); return o; };
+const finishAll = (P, max = 5000) => { for (let i = 0; i < max && !(V(P.A).over && V(P.B).over); i++) P.tick(1); };
+
+test('Duração online: parseMins aceita 1–60, limita acima de 60 em 60 e recusa vazio/zero/lixo; padrão é 10 e volta ao padrão ao desconectar', () => {
+  const n = NetOf(load(1)); const ok = (v, w) => assert.equal(n.parseMins(v), w, JSON.stringify(v));
+  ok('10', 10); ok('1', 1); ok('60', 60); ok('61', 60); ok('999', 60); ok(' 7 ', 7); ok(25, 25); ok('0060', 60);
+  for (const bad of ['', '0', '00', '-5', '5.5', 'abc', '1e2', null, undefined, '12345', '١٢']) ok(bad, null);
+  assert.equal(n.mins, 10); assert.equal(n.MINS_DEFAULT, 10); assert.equal(n.MINS_MAX, 60); n.mins = 33; n.reset(); assert.equal(n.mins, 10, 'desconectar volta ao padrão');
+});
+test('Duração online: sem mexer, a partida dura 10 min nos DOIS aparelhos; o anfitrião pode escolher qualquer valor de 1 a 60', () => {
+  const d = startMatch(pair({ lat: 2 })); assert.equal(V(d.A).limit, 36000); assert.equal(V(d.B).limit, 36000, 'o convidado usa o mesmo limite (10 min)');
+  for (const m of [1, 25, 60]) { const P = pair({ lat: 2 }); NetOf(P.A).mins = m; startMatch(P); assert.equal(V(P.A).limit, m * 3600, m + ' min (anfitrião)'); assert.equal(V(P.B).limit, m * 3600, m + ' min (convidado)'); }
+});
+test('Duração online: partida de 1 min termina por tempo nos dois lados no mesmo tick, sem dessincronizar, e a revanche mantém a duração', () => {
+  const P = pair({ lat: 3 }); NetOf(P.A).mins = 1; startMatch(P);
+  finishAll(P); assert.ok(V(P.A).over && V(P.B).over, 'terminou'); assert.equal(V(P.A).result.aborted, undefined); assert.equal(V(P.A).ticks, V(P.B).ticks, 'mesmo tick'); assert.ok(V(P.A).ticks >= 3600 && V(P.A).ticks < 3700, 'terminou no limite de 1 min: ' + V(P.A).ticks);
+  assert.equal(V(P.A).snapHash(V(P.A).snap()), V(P.B).snapHash(V(P.B).snap()), 'estado idêntico');
+  assert.equal(NetOf(P.A).mins, 1, 'a duração escolhida continua depois da partida');
+  assert.equal(NetOf(P.A).startMatch(), true); for (let i = 0; i < 300 && !(V(P.B).net && NetOf(P.B).st === 'playing' && V(P.B).ticks < 5); i++) P.tick(1);
+  assert.equal(V(P.A).limit, 3600); assert.equal(V(P.B).limit, 3600, 'revanche usa a mesma duração');
+});
+test('Duração online: início com duração inválida é ignorado pelo convidado; válido é aceito', () => {
+  for (const bad of [0, 61, 'x', undefined, 1.5, -3, null, 1e9]) {
+    const P = pair({ lat: 0 }); const msg = { k: 'start', seed: 7, sid: 'abcdef1234567890' }; if (bad !== undefined) msg.mins = bad;
+    NetOf(P.B)._line(JSON.stringify(msg)); assert.equal(NetOf(P.B).st, 'lobby', 'ignorou mins=' + bad); assert.equal(V(P.B).net, null);
+  }
+  const P = pair({ lat: 0 }); NetOf(P.B)._line(JSON.stringify({ k: 'start', seed: 7, sid: 'abcdef1234567890', mins: 7 }));
+  assert.equal(NetOf(P.B).st, 'playing'); assert.equal(V(P.B).limit, 7 * 3600); assert.equal(NetOf(P.B).mins, 7);
+});
+test('Duração online: o protocolo mudou (8): versão antiga é recusada com aviso de versão diferente', () => {
+  const h = load(1); const n = NetOf(h); assert.equal(n.PROTO, 8); n.st = 'handshake'; n.peer = null; n.onHello({ p: 7, eng: h.get('ENGINE_VERSION'), name: 'Antigo' });
+  assert.equal(n.st, 'error'); assert.match(String(n.err), /outra versão/);
+});
+test('Duração online (tela): o anfitrião vê o campo com 10, digita livre, 99 vira 60, vazio/0 bloqueia o início com aviso, e o convidado só vê que o anfitrião escolhe', () => {
+  const P = pair({ lat: 0 }); const A = P.A, B = P.B; A.sb.openOnline();
+  const inp = () => findEl(A.els.sheetBody, (c) => c.className === 'txt')[0], errs = () => findEl(A.els.sheetBody, (c) => c.className === 'errs').map((c) => c.textContent).join('');
+  assert.ok(inp(), 'campo de minutos no lobby do anfitrião'); assert.equal(inp().value, '10', 'padrão 10');
+  assert.ok(findEl(A.els.sheetBody, (c) => /máximo 60/.test(c.textContent || '')).length >= 1, 'avisa o máximo');
+  const type = (v) => { inp().value = v; inp().oninput(); return inp().value; };
+  assert.equal(type('99'), '60', '99 é limitado a 60'); assert.equal(NetOf(A).mins, 60); assert.equal(type('1a2'), '12', 'só dígitos'); assert.equal(NetOf(A).mins, 12); assert.equal(type('123'), '12', 'no máximo 2 dígitos');
+  assert.equal(type('25'), '25'); assert.equal(NetOf(A).mins, 25);
+  type(''); const start = () => findEl(A.els.sheetBody, (c) => /Iniciar partida/.test(c.textContent || ''))[0];
+  start().onclick(); assert.match(errs(), /Digite de 1 a 60 minutos/); assert.equal(NetOf(A).st, 'lobby', 'campo vazio não inicia');
+  type('0'); start().onclick(); assert.match(errs(), /Digite de 1 a 60/); assert.equal(NetOf(A).st, 'lobby', '0 não inicia');
+  type('3'); start().onclick(); for (let i = 0; i < 200 && !(V(B).net && NetOf(B).st === 'playing'); i++) P.tick(1);
+  assert.equal(V(A).limit, 10800); assert.equal(V(B).limit, 10800, '3 min nos dois');
+  const Q = pair({ lat: 0 }); Q.B.sb.openOnline();
+  assert.equal(findEl(Q.B.els.sheetBody, (c) => c.className === 'txt').length, 0, 'convidado não tem o campo'); assert.ok(findEl(Q.B.els.sheetBody, (c) => /escolhe a duração/.test(c.textContent || '')).length >= 1);
+});
+test('Tela de procurar sala tem UM só "Voltar" (o da tela); ele encerra a busca e volta', () => {
+  for (const st of ['scanning', 'scanned']) {
+    const P = pair({ lat: 0 }); const A = P.A, n = NetOf(A); n.disconnect(); n.st = st; n.hosts = []; A.sb.openOnline();
+    assert.equal(findEl(A.els.sheetBody, (c) => c.textContent === 'Voltar').length, 0, st + ': nenhum "Voltar" duplicado dentro da tela');
+    assert.ok(findEl(A.els.sheetBody, (c) => c.textContent === 'Procurar de novo').length === 1);
+    assert.equal(typeof A.els.sheetBack.onclick, 'function'); A.els.sheetBack.onclick(); assert.equal(n.st, 'idle', st + ': "Voltar" da tela encerra a busca'); assert.equal(A.get('Sheet').stack.length, 0);
+  }
+  const P = pair({ lat: 0 }); const A = P.A; A.sb.openOnline(); A.els.sheetBack.onclick(); assert.equal(NetOf(A).st, 'idle', 'sair do lobby também desconecta (sem conexão fantasma)');
+});
+test('Começar a partida não dispara o "Voltar" da tela (a conexão continua)', () => {
+  const P = pair({ lat: 0 }); P.A.sb.openOnline(); startMatch(P); assert.equal(NetOf(P.A).st, 'playing'); assert.ok(V(P.A).net);
 });

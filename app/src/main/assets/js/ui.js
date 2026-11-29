@@ -24,8 +24,9 @@ const btn = (label, fn, cls) => h('button', { class: 'btn small ' + (cls || ''),
 const Sheet = {
   stack: [],
   open(title, build) { this.stack = [{ title, build }]; this.render(); hide('menu'); show('sheet'); },
-  push(title, build) { this.stack.push({ title, build }); this.render(); },
-  back() { this.stack.pop(); if (!this.stack.length) this.close(); else this.render(); },
+  push(title, build, onBack) { this.stack.push({ title, build, onBack }); this.render(); },
+  /** onBack: roda quando a tela é fechada pelo "Voltar" (não quando um jogo começa e fecha tudo). */
+  back() { const t = this.stack.pop(); if (t && t.onBack) { try { t.onBack(); } catch (e) {} } if (!this.stack.length) this.close(); else this.render(); },
   close() { this.stack = []; hide('sheet'); show('menu'); },
   refresh() { if (this.stack.length) this.render(); },
   render() {
