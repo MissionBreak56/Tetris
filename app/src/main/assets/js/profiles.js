@@ -163,8 +163,9 @@ function openProfileName(id) {
     const out = h('div', { class: 'errs' });
     b.appendChild(inp); b.appendChild(sec('AVATAR'));
     const grid = h('div', { class: 'avgrid' });
-    const mark = () => grid.children.forEach((e, i) => { e.className = 'btn small' + (i === av ? ' sel' : ''); });
-    AVATARS.forEach((a, i) => grid.appendChild(h('button', { class: 'btn small' + (i === av ? ' sel' : ''), text: a, onclick: () => { av = i; mark(); } })));
+    const cells = [];          // array real: no navegador `grid.children` é HTMLCollection (não tem forEach)
+    const mark = () => cells.forEach((e, i) => { e.className = 'btn small' + (i === av ? ' sel' : ''); });
+    AVATARS.forEach((a, i) => { const c = h('button', { class: 'btn small' + (i === av ? ' sel' : ''), text: a, onclick: () => { av = i; mark(); try { sfx.click(); } catch (e) {} } }); cells.push(c); grid.appendChild(c); });
     b.appendChild(grid); b.appendChild(out);
     if (p) {
       b.appendChild(sec('PIN (opcional, 4 dígitos)'));
