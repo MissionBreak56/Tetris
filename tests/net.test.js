@@ -1008,8 +1008,10 @@ test('"Voltar" com o online aberto a partir de outra tela volta para ELA (pilha 
 test('Começar a partida não dispara o "Voltar" da tela (a conexão continua)', () => {
   const P = pair({ lat: 0 }); P.A.sb.openOnline(); startMatch(P); assert.equal(NetOf(P.A).st, 'playing'); assert.ok(V(P.A).net);
 });
-test('Botão Voltar do Android (handleBack) também volta uma janela na tela de procurar sala', () => {
-  const P = pair({ lat: 0 }); const A = P.A, n = NetOf(A); n.disconnect(); n.st = 'scanning'; A.sb.openOnline(); assert.equal(A.get('Sheet').stack.length, 1);
-  A.sb.handleBack(); assert.equal(n.st, 'idle'); assert.equal(A.get('Sheet').stack.length, 1, 'ainda no online (janela inicial)');
-  A.sb.handleBack(); assert.equal(A.get('Sheet').stack.length, 0);
+test('Botão Voltar do Android (handleBack) também volta uma janela por vez na tela de procurar sala', () => {
+  const P = pair({ lat: 0 }); const A = P.A, n = NetOf(A), S = A.get('Sheet'); n.disconnect(); n.st = 'scanning';
+  S.open('Modos', () => {}); A.sb.openOnline(); assert.equal(S.stack.length, 2);
+  A.sb.handleBack(); assert.equal(n.st, 'idle'); assert.equal(S.stack.length, 2, 'ainda no online (janela inicial)');
+  A.sb.handleBack(); assert.equal(S.stack.length, 1, 'volta para a tela anterior (Modos)');
+  A.sb.handleBack(); assert.equal(S.stack.length, 0, 'e por fim fecha');
 });
