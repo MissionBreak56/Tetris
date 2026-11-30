@@ -374,7 +374,12 @@ function openOnline() {
       } else b.appendChild(h('div', { class: 'stat', text: 'Aguardando o anfitrião iniciar… (ele escolhe a duração da partida)' }));
       b.appendChild(btn('Desconectar', () => Net.disconnect()));
     }
-  }, () => { if (['scanning', 'scanned', 'hosting', 'connecting', 'handshake', 'lobby'].includes(Net.st)) Net.disconnect(); });   // sair da tela encerra a busca/sala/conexão
+  }, () => {
+    // "Voltar" volta UMA janela: buscando/sala/conectando/lobby -> encerra e mostra a janela anterior do online (Criar sala / Procurar salas);
+    // já nessa janela inicial do online -> fecha o online normalmente (volta para onde a pessoa estava)
+    if (['scanning', 'scanned', 'hosting', 'connecting', 'handshake', 'lobby'].includes(Net.st)) { Net.disconnect(); return true; }
+    return false;
+  });
 }
 function manualJoin(b) {
   const inp = h('input', { type: 'text', class: 'txt', placeholder: 'IP da sala (ex.: 192.168.0.10)', maxlength: '15', inputmode: 'decimal' });

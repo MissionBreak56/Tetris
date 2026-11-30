@@ -25,8 +25,13 @@ const Sheet = {
   stack: [],
   open(title, build) { this.stack = [{ title, build }]; this.render(); hide('menu'); show('sheet'); },
   push(title, build, onBack) { this.stack.push({ title, build, onBack }); this.render(); },
-  /** onBack: roda quando a tela é fechada pelo "Voltar" (não quando um jogo começa e fecha tudo). */
-  back() { const t = this.stack.pop(); if (t && t.onBack) { try { t.onBack(); } catch (e) {} } if (!this.stack.length) this.close(); else this.render(); },
+  /** onBack: roda quando a pessoa toca em "Voltar" (não quando um jogo começa e fecha tudo). Se devolver true, a tela cuidou do "voltar"
+      (ex.: encerrou a busca e mostrou a janela anterior DENTRO dela mesma) e continua aberta; senão a tela é fechada normalmente. */
+  back() {
+    const t = this.stack[this.stack.length - 1];
+    if (t && t.onBack) { let handled = false; try { handled = t.onBack() === true; } catch (e) {} if (handled) { this.render(); return; } }
+    this.stack.pop(); if (!this.stack.length) this.close(); else this.render();
+  },
   close() { this.stack = []; hide('sheet'); show('menu'); },
   refresh() { if (this.stack.length) this.render(); },
   render() {

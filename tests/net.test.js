@@ -985,15 +985,31 @@ test('Duração online (tela): o anfitrião vê o campo com 10, digita livre, 99
   const Q = pair({ lat: 0 }); Q.B.sb.openOnline();
   assert.equal(findEl(Q.B.els.sheetBody, (c) => c.className === 'txt').length, 0, 'convidado não tem o campo'); assert.ok(findEl(Q.B.els.sheetBody, (c) => /escolhe a duração/.test(c.textContent || '')).length >= 1);
 });
-test('Tela de procurar sala tem UM só "Voltar" (o da tela); ele encerra a busca e volta', () => {
+test('Tela de procurar sala tem UM só "Voltar" e ele volta UMA janela (para o online inicial), sem sair de tudo', () => {
+  const btns = (A) => findEl(A.els.sheetBody, (c) => c.textContent === 'Criar sala' || c.textContent === 'Procurar salas').length;
   for (const st of ['scanning', 'scanned']) {
     const P = pair({ lat: 0 }); const A = P.A, n = NetOf(A); n.disconnect(); n.st = st; n.hosts = []; A.sb.openOnline();
     assert.equal(findEl(A.els.sheetBody, (c) => c.textContent === 'Voltar').length, 0, st + ': nenhum "Voltar" duplicado dentro da tela');
-    assert.ok(findEl(A.els.sheetBody, (c) => c.textContent === 'Procurar de novo').length === 1);
-    assert.equal(typeof A.els.sheetBack.onclick, 'function'); A.els.sheetBack.onclick(); assert.equal(n.st, 'idle', st + ': "Voltar" da tela encerra a busca'); assert.equal(A.get('Sheet').stack.length, 0);
+    assert.ok(findEl(A.els.sheetBody, (c) => c.textContent === 'Procurar de novo').length === 1); assert.equal(btns(A), 0);
+    assert.equal(typeof A.els.sheetBack.onclick, 'function'); A.els.sheetBack.onclick();
+    assert.equal(n.st, 'idle', st + ': encerra a busca'); assert.equal(A.get('Sheet').stack.length, 1, 'continua dentro do online (janela anterior), NÃO fechou tudo');
+    assert.equal(btns(A), 2, 'mostra a janela inicial do online (Criar sala / Procurar salas)');
+    A.els.sheetBack.onclick(); assert.equal(A.get('Sheet').stack.length, 0, 'agora sim sai do online');
   }
-  const P = pair({ lat: 0 }); const A = P.A; A.sb.openOnline(); A.els.sheetBack.onclick(); assert.equal(NetOf(A).st, 'idle', 'sair do lobby também desconecta (sem conexão fantasma)');
+  const P = pair({ lat: 0 }); const A = P.A; A.sb.openOnline(); A.els.sheetBack.onclick();
+  assert.equal(NetOf(A).st, 'idle', 'lobby: encerra a conexão'); assert.equal(A.get('Sheet').stack.length, 1); assert.equal(btns(A), 2);
+  A.els.sheetBack.onclick(); assert.equal(A.get('Sheet').stack.length, 0);
+});
+test('"Voltar" com o online aberto a partir de outra tela volta para ELA (pilha de telas preservada)', () => {
+  const P = pair({ lat: 0 }); const A = P.A, S = A.get('Sheet'); S.open('Modos', (b) => {}); A.sb.openOnline(); assert.equal(S.stack.length, 2);
+  A.els.sheetBack.onclick(); assert.equal(NetOf(A).st, 'idle'); assert.equal(S.stack.length, 2, 'primeiro volta para a janela inicial do online');
+  A.els.sheetBack.onclick(); assert.equal(S.stack.length, 1); assert.equal(S.stack[0].title, 'Modos', 'depois volta para a tela anterior (Modos), sem fechar tudo');
 });
 test('Começar a partida não dispara o "Voltar" da tela (a conexão continua)', () => {
   const P = pair({ lat: 0 }); P.A.sb.openOnline(); startMatch(P); assert.equal(NetOf(P.A).st, 'playing'); assert.ok(V(P.A).net);
+});
+test('Botão Voltar do Android (handleBack) também volta uma janela na tela de procurar sala', () => {
+  const P = pair({ lat: 0 }); const A = P.A, n = NetOf(A); n.disconnect(); n.st = 'scanning'; A.sb.openOnline(); assert.equal(A.get('Sheet').stack.length, 1);
+  A.sb.handleBack(); assert.equal(n.st, 'idle'); assert.equal(A.get('Sheet').stack.length, 1, 'ainda no online (janela inicial)');
+  A.sb.handleBack(); assert.equal(A.get('Sheet').stack.length, 0);
 });
