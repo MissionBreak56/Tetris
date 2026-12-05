@@ -84,3 +84,14 @@ test('Android: permissão de instalação, métodos nativos e passos do CI prese
   const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8'); assert.match(wf, /AppUpdateTest/);
   const up = fs.readFileSync(path.join(ROOT, 'java/com/missionbreak56/tetris/updates/AppUpdate.java'), 'utf8'); assert.match(up, /releases\/latest/); assert.match(up, /\^v\\\\d\+\\\\\.\\\\d\+\\\\\.\\\\d\+\$/);
 });
+test('o diálogo de atualização NUNCA aparece por cima de uma partida (nem depois de uma procura manual): ele é um overlay e engoliria os toques (comandos "mortos")', () => {
+  const h = device(), U = h.get('Updater'); U.check(true); h.calls(); h.ev({ e: 'checked', tag: 'v1.7.1', api: API() }); h.els.updBody.children.find((c) => c.textContent === 'Depois').onclick();
+  assert.equal(U.manual, true, 'uma procura manual aconteceu nesta sessão');
+  for (const st of ['PLAY', 'VERSUS', 'PAUSED', 'COUNT', 'VSOVER', 'OVER']) {
+    h.run("state = '" + st + "'"); h.ev({ e: 'checked', tag: 'v1.7.1', api: API() }); assert.equal(h.els.updPanel.classList.contains('on'), false, 'checked em ' + st);
+    U.st = 'available'; U.download(); h.calls(); h.ev({ e: 'progress', done: 10, total: 100 }); assert.equal(h.els.updPanel.classList.contains('on'), false, 'download em ' + st);
+    h.ev({ e: 'needPermission' }); h.ev({ e: 'confirm' }); assert.equal(h.els.updPanel.classList.contains('on'), false, 'instalação em ' + st);
+    h.ev({ e: 'error', msg: 'x' }); assert.equal(h.els.updPanel.classList.contains('on'), false, 'erro em ' + st);
+  }
+  assert.equal(U.pendingShow, true); h.run("state = 'VERSUS'; Versus.active = false; goMenu()"); assert.ok(h.els.updPanel.classList.contains('on'), 'ao voltar ao menu o aviso pendente aparece'); assert.equal(U.pendingShow, false);
+});

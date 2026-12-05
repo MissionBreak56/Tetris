@@ -109,7 +109,7 @@ const Net = {
       case 'nack': return str(m.why, 200);
       case 'p': case 'pong': return typeof m.t === 'number' && Number.isFinite(m.t);
       // 'in' (ações da partida) é validado em onIn/Versus.netRecv: uma ação inválida ABORTA a partida (resposta mais forte que só contar)
-      case 'rs': return Number.isInteger(m.a) && m.a >= 0;
+      case 'rs': return Number.isInteger(m.a) && m.a >= -1;                   // -1 = ainda não recebi nenhuma mensagem de ações (pedido legítimo logo no começo)
       case 'h': return Number.isInteger(m.t) && typeof m.h === 'string' && m.h.length <= 16;
       case 'pz': return typeof m.t === 'string' && m.t.length <= 8 && str(m.s, 8) && (m.r == null || typeof m.r === 'boolean');
       case 'start': return typeof m.sid === 'string' && m.sid.length <= 64 && Number.isInteger(m.mins) && m.mins >= 1 && m.mins <= 60;
@@ -203,7 +203,11 @@ const Net = {
     if (this.ready) return; this.ready = true; this.send({ k: 'again' }); this.checkRematch(); Social.refreshEnd();
   },
   checkRematch() { if (this.ready && this.peerReady && this.role === 'host' && this.st === 'ended') this.startMatch(); },
-  matchEnded() { if (this.st === 'playing') this.st = 'ended'; this.checkRematch(); },
+  matchEnded() {
+    if (this.st === 'playing') this.st = 'ended';
+    this.send({ k: 'pz', t: 'fin' }); this.pzClear();      // terminei (pode ter sido antes de a pausa do oponente chegar): quem estiver pausado precisa voltar para também terminar
+    this.checkRematch();
+  },
   /** Enviado a cada quadro durante a partida: ações novas + promessa "não haverá ação minha antes do tick u". */
   pump(force) {
     const v = Versus.net; if (!v || this.st !== 'playing') return;
@@ -313,6 +317,7 @@ const Net = {
       else if (z.st === 'none') this.send({ k: 'pz', t: 'dec' });
     } else if (t === 'acc') { if (z.st === 'asking' && this.pzOk()) this.pzEnter(); }
     else if (t === 'dec') { if (z.st === 'asking') { z.st = 'none'; z.note = this.pzPeerName() + ' recusou a pausa.'; this.pzUi(); } }
+    else if (t === 'fin') { if (z.st === 'paused') this.pzResume(); else if (z.st !== 'none') { this.pz.st = 'none'; this.pzUi(); } }   // o oponente já terminou a partida
     else if (t === 'cxl') { if (z.st === 'asked') { z.st = 'none'; z.note = this.pzPeerName() + ' cancelou o pedido de pausa.'; this.pzUi(); } }
     else if (t === 'rdy') {
       if (z.st === 'paused' && !z.peer) { z.peer = true; z.note = this.pzPeerName() + ' está pronto!'; this.pzCheck(); }

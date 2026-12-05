@@ -421,7 +421,7 @@ test('retomada segura: sessão diferente ou protocolo errado é ignorado e a men
 });
 test('durante a queda só SOFT_OFF é aceito (nenhuma entrada fica acumulada e a queda suave não fica presa)', () => {
   const P = startMatch(pair()); P.tick(20); const a = P.A, v = V(a);
-  assert.equal(v.input(0, 6), true); P.tick(2); assert.equal(v.B[0].soft, true);
+  a.key('ArrowDown'); P.tick(2); assert.equal(v.B[0].soft, true);                 // tecla segurada justifica a queda suave (sem dedo nem tecla a segurança a solta)
   drop(P); P.tick(5);
   assert.equal(v.input(0, 0), false); assert.equal(v.input(0, 4), false); assert.equal(v.input(0, 7), true, 'SOFT_OFF passa');
   relink(P); P.tick(10); assert.equal(V(P.A).B[0].soft, false); assert.equal(V(P.B).B[0].soft, false);

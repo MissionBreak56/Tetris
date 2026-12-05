@@ -6,7 +6,7 @@
 const COMBO_BONUS = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5];
 const GARBAGE_COLOR = '#707070';
 const Versus = {
-  PRED_MAX: 45, SNAP_WIN: 70, PACE_MAX: 0.2, PACE_GAIN: 0.02, LEAD_MARGIN: 6, STALL_SHOW_S: 0.35, MAX_RESYNC: 3, RESYNC_WAIT_MS: 5000, END_WAIT_MS: 4000,
+  PRED_MAX: 45, SNAP_WIN: 70, PACE_MAX: 0.2, PACE_GAIN: 0.02, LEAD_MARGIN: 6, STALL_SHOW_S: 0.35, MAX_RESYNC: 3, RESYNC_WAIT_MS: 5000, END_WAIT_MS: 4000, SOFT_IDLE_MS: 2500, lastPtr: 0, kDown: false,
   active: false, net: null, cfg: null, B: [], pend: [0, 0], sent: [0, 0], gl: [0, 0], rng: null, lay: [], cellV: 14, ticks: 0, acc: 0, over: false, result: null, touch: [null, null], MAX_TICKS: 18000,
   layouts() {
     if (this.net) { this.cellV = CELL; this.lay = [L, L]; return; }          // online: cada um vê SÓ a sua tela (layout solo); gestos usam o tamanho de célula solo
@@ -30,7 +30,7 @@ const Versus = {
   create(cfg) {
     const seed = cfg.seed != null ? cfg.seed >>> 0 : (Math.random() * 4294967296) >>> 0;
     this.cfg = cfg; this.limit = Number.isInteger(cfg.maxTicks) && cfg.maxTicks >= 3600 && cfg.maxTicks <= 216000 ? cfg.maxTicks : this.MAX_TICKS;   // duração da partida (online: escolhida pelo anfitrião, 1–60 min)
-    this.pend = [0, 0]; this.sent = [0, 0]; this.gl = [0, 0]; this.ticks = 0; this.acc = 0; this.over = false; this.result = null; this.touch = [null, null];
+    this.pend = [0, 0]; this.sent = [0, 0]; this.gl = [0, 0]; this.ticks = 0; this.acc = 0; this.over = false; this.result = null; this.touch = [null, null]; this.lastPtr = 0; this.kDown = false;
     this.rng = mkRng(seed ^ 0x9e3779b9); this.B = [];
     this.net = cfg.net ? { local: cfg.net.local, link: true, desyncs: 0, resyncT: null, resync: null, soft: [false, false], q: [{}, {}], remoteUpto: -1, out: [], snaps: {}, rb: null, endTick: null, nextH: Net.HASH_EVERY, hashes: {}, remoteHashes: {} } : null;
     this.layouts();
@@ -50,11 +50,14 @@ const Versus = {
     hideAll(); showTutBanner(false); Replay.stop(); Theme.clearOverride();
     this.create(cfg); this.active = true;
     $('pauseBtn').style.display = 'flex';
-    let n = 3; state = 'COUNT'; const cd = $('count'); cd.style.display = 'flex';
-    const step = () => { if (n > 0) { cd.textContent = n; restartAnim(cd, 'cpop'); sfx.tick(); n--; setTimeout(step, 650); } else { cd.style.display = 'none'; state = 'VERSUS'; startMusic(true); Social.syncUi(); } };
+    let n = 3; state = 'COUNT'; const cd = $('count'); cd.style.display = 'flex'; const tok = this.cdTok = (this.cdTok || 0) + 1;
+    const step = () => {
+      if (this.cdTok !== tok) return;                                // começou outra partida: a contagem velha não mexe mais no estado
+      if (!this.active || this.over) { cd.style.display = 'none'; return; }          // a partida acabou/foi abandonada durante a contagem: nada de voltar para VERSUS
+      if (n > 0) { cd.textContent = n; restartAnim(cd, 'cpop'); sfx.tick(); n--; setTimeout(step, 650); } else { cd.style.display = 'none'; state = 'VERSUS'; startMusic(true); Social.syncUi(); } };
     step();
   },
-  stop() { this.active = false; this.touch = [null, null]; if (this.net) { this.net = null; Net.disconnect(); } },
+  stop() { this.active = false; this.cdTok = (this.cdTok || 0) + 1; this.touch = [null, null]; if (this.net) { this.net = null; Net.disconnect(); } },
   me() { return this.net ? this.net.local : 0; },
   attack(info, combo) {
     if (info.perfect) return 10;
@@ -124,7 +127,7 @@ const Versus = {
   frame(dt) {
     this.acc += this.net ? dt * this.netPace() : dt; let n = 0;
     if (this.net) {                                                   // previsão + correção: avança sem esperar o oponente (até PRED_MAX ticks)
-      Net.pump(); this.netRollback();
+      Net.pump(); this.netRollback(); this.softGuard();
       if (!this.net.link) { this.acc = 0; this.netCheck(); return; }          // conexão caída (reconectando): jogo parado para os dois, sem acumular tempo
       while (this.acc >= STEP && n < 6 && !this.over && state === 'VERSUS' && this.net && this.ticks - (this.net.remoteUpto + 1) < this.PRED_MAX) { this.acc -= STEP; this.netTick(); n++; }
       { const nt = this.net; if (nt) nt.stall = this.acc >= STEP && this.ticks - (nt.remoteUpto + 1) >= this.PRED_MAX ? (nt.stall || 0) + dt : 0; }   // espera de verdade (travado no limite da previsão)
@@ -189,7 +192,8 @@ const Versus = {
   /* ---------- entrada ---------- */
   input(p, code) {
     if (this.net) {                                                   // ação local: vale já no próximo tick (sem atraso) e é enviada na hora
-      const g = this.B[p]; if (p !== this.net.local || !g || g.overDone || this.over || state !== 'VERSUS') return false;
+      const g = this.B[p]; if (p !== this.net.local || !g || g.overDone || this.over) return false;
+      if (state !== 'VERSUS' && code !== A.SOFT_OFF) return false;     // fora do jogo (pausa, contagem) só vale SOFT_OFF: nunca deixa a queda suave presa
       if (!this.net.link && code !== A.SOFT_OFF) return false;
       const sf = this.net.soft;                                       // queda suave: segue a INTENÇÃO (g.soft só muda no próximo tick; soltar o dedo no mesmo quadro perdia o SOFT_OFF e a peça caía sem parar)
       if (code === A.SOFT_ON) { if (sf[p]) return false; sf[p] = true; } else if (code === A.SOFT_OFF) { if (!sf[p]) return false; sf[p] = false; }
@@ -198,6 +202,18 @@ const Versus = {
     const g = this.B[p]; if (!g || g.overDone || g.ai) return false; return this.withBoard(p, () => act(code, true)); },
   /** Queda suave pedida pelo jogador p (online: a intenção já enviada; local: o estado do tabuleiro, que muda na hora). */
   softOn(p) { return this.net ? !!this.net.soft[p] : !!this.B[p].soft; },
+  /** Esquece toques pendentes e solta a queda suave (pausa, perda de foco, app em segundo plano, toque que "sumiu" sem pointerup). */
+  releaseTouches() {
+    if (!this.active || !this.B.length) return;
+    for (const p of [0, 1]) { if (this.net && p !== this.net.local) continue; if (this.B[p] && !this.B[p].ai && this.softOn(p)) this.input(p, A.SOFT_OFF); this.touch[p] = null; }
+  },
+  /** Rede de segurança: queda suave ligada sem dedo/tecla que a justifique (ou dedo parado há muito tempo = toque perdido) é solta. Roda a cada quadro online. */
+  softGuard() {
+    const n = this.net; if (!n) return; const me = n.local; if (!n.soft[me]) return;
+    const t = this.touch[me];
+    if (!t && !this.kDown) { this.input(me, A.SOFT_OFF); return; }
+    if (t && performance.now() - this.lastPtr > this.SOFT_IDLE_MS) { this.touch[me] = null; this.input(me, A.SOFT_OFF); }
+  },
   playerAt(x) { if (this.net) return this.net.local; return this.humans() >= 2 ? (x < W / 2 ? 0 : 1) : 0; },
   /* ---------- desenho ---------- */
   mini(t, cx, cy, s) {
@@ -450,26 +466,28 @@ Versus.attachNote = function (t) { if (G && G.versus && !Versus.net) { G.note = 
 addEventListener('keydown', (e) => {
   if (!Versus.active || state !== 'VERSUS') return;
   const k = e.key, I = (c) => Versus.input(Versus.me(), c);
-  if (k === 'ArrowLeft') I(A.LEFT); else if (k === 'ArrowRight') I(A.RIGHT); else if (k === 'ArrowDown') I(A.SOFT_ON);
+  if (k === 'ArrowLeft') I(A.LEFT); else if (k === 'ArrowRight') I(A.RIGHT); else if (k === 'ArrowDown') { Versus.kDown = true; I(A.SOFT_ON); }
   else if (k === 'ArrowUp' || k === 'x' || k === 'X') I(A.CW); else if (k === 'z' || k === 'Z') I(A.CCW);
   else if (k === ' ') { e.preventDefault(); I(A.HARD); } else if (k === 'c' || k === 'C' || k === 'Shift') I(A.HOLD);
   else if (k === 'p' || k === 'P' || k === 'Escape') pauseGame();
 });
-addEventListener('keyup', (e) => { if (Versus.active && e.key === 'ArrowDown') Versus.input(Versus.me(), A.SOFT_OFF); });
+addEventListener('keyup', (e) => { if (Versus.active && e.key === 'ArrowDown') { Versus.kDown = false; Versus.input(Versus.me(), A.SOFT_OFF); } });
 addEventListener('pointerdown', (e) => {
   if (!Versus.active || state !== 'VERSUS' || onUi(e)) return;
-  const p = Versus.playerAt(e.clientX); if (Versus.touch[p] || Versus.B[p].ai) return;
+  const p = Versus.playerAt(e.clientX); if (Versus.B[p].ai) return;
+  Versus.lastPtr = performance.now();
+  if (Versus.touch[p]) { if (Versus.softOn(p)) Versus.input(p, A.SOFT_OFF); Versus.touch[p] = null; }      // o toque anterior sumiu sem pointerup/pointercancel (gesto do sistema, 3 dedos...): o novo manda
   Versus.touch[p] = { id: e.pointerId, x: e.clientX, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false, p };
 });
 addEventListener('pointermove', (e) => {
   if (!Versus.active || state !== 'VERSUS') return;
-  const t = Versus.touch.find((q) => q && q.id === e.pointerId); if (!t) return;
+  const t = Versus.touch.find((q) => q && q.id === e.pointerId); if (!t) return; Versus.lastPtr = performance.now();
   const C = Versus.cellV, step = C * 0.9 / Controls.cfg.sens, sd = 1 / Controls.cfg.soft, g = Versus.B[t.p]; let dx = e.clientX - t.x, guard = 0;
   while (Math.abs(dx) >= step && guard++ < 6) { const s = dx > 0 ? 1 : -1; Versus.input(t.p, s > 0 ? A.RIGHT : A.LEFT); t.x += s * step; dx = e.clientX - t.x; t.moved = true; }
   if (e.clientY - t.sy > C * 1.2 * sd) { if (!Versus.softOn(t.p)) Versus.input(t.p, A.SOFT_ON); t.moved = true; } else if (Versus.softOn(t.p) && e.clientY - t.sy < C * 0.6 * sd) Versus.input(t.p, A.SOFT_OFF);
 });
 function endVsTouch(e, cancel) {
-  const t = Versus.touch.find((q) => q && q.id === e.pointerId); if (!t) return;
+  const t = Versus.touch.find((q) => q && q.id === e.pointerId); if (!t) return; Versus.lastPtr = performance.now();
   const C = Versus.cellV, dx = e.clientX - t.sx, dy = e.clientY - t.sy, dt = performance.now() - t.t, vy = dy / (dt || 1), g = Versus.B[t.p];
   if (!cancel && state === 'VERSUS') {
     if (!t.moved && dt < 350 && Math.abs(dx) < C * 0.8 && Math.abs(dy) < C * 0.8) Versus.input(t.p, (Versus.net || Versus.humans() === 1) && settings.touch && e.clientX < W / 2 ? A.CCW : A.CW);
@@ -481,6 +499,8 @@ function endVsTouch(e, cancel) {
 }
 addEventListener('pointerup', (e) => endVsTouch(e, false));
 addEventListener('pointercancel', (e) => endVsTouch(e, true));
+document.addEventListener('visibilitychange', () => { if (Versus.active) Versus.releaseTouches(); });
+addEventListener('blur', () => { if (Versus.active) Versus.releaseTouches(); });
 
 function openVersus() {
   Sheet.push('Versus', (b) => {

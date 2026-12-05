@@ -90,3 +90,18 @@ O **anfitrião** escolhe a duração no lobby (campo em minutos: padrão **10**,
 O convidado só aceita `start` com `mins` inteiro de 1 a 60 (senão ignora). A revanche mantém a duração enquanto a conexão durar; ao desconectar volta a 10.
 Como mudou o início da partida, `PROTO` passou de 7 para **8**: versões antigas são recusadas com "outra versão do jogo" (em vez de jogarem durações diferentes e dessincronizarem).
 No fim do tempo o vencedor segue a regra de sempre (`Versus.decide`: quem não perdeu, depois ataques enviados, depois pontos).
+
+## Controles que "morrem" / peças caindo sem controle (v1.9.4)
+Causas encontradas e corrigidas (todas com testes em `tests/online_input.test.js` e `tests/online_modes.test.js`, que **falham no código antigo**):
+1. **Toque "perdido"**: o Android às vezes não entrega `pointerup`/`pointercancel` (gesto do sistema, 3 dedos, sombra de notificações). O registro do toque ficava para sempre e `pointerdown` ignorava
+   todo toque novo → comandos mortos e as peças caíam sozinhas. Agora um novo `pointerdown` **substitui** o toque antigo (e solta a queda suave dele). Vale também no solo.
+2. **Queda suave presa**: soltar o dedo durante a pausa/contagem (estado ≠ `VERSUS`) descartava o `SOFT_OFF`. Agora `SOFT_OFF` passa sempre; há `releaseTouches()` ao entrar/sair da pausa, ao perder o foco (`blur`) e ao ir
+   para segundo plano (`visibilitychange`), e uma **rede de segurança** a cada quadro (`softGuard`): queda suave sem dedo nem tecla, ou dedo sem nenhum evento por 2,5 s, é solta. Solo: `soloSoftGuard`.
+3. **Overlay esquecido**: o menu "Partida online" (`pzAsk`) não era fechado por `hideAll()`; se ficasse aberto quando a partida acabava, cobria a revanche e engolia os toques. Agora `hideAll()` o fecha.
+   O diálogo de atualização também nunca aparece por cima de uma partida (espera o menu).
+4. **Contagem 3-2-1 antiga** podia mudar o estado depois de a partida acabar/ser abandonada na contagem (voltava a `VERSUS` e ligava a música). Agora cada contagem tem um `token`.
+5. **Pausa travada**: se um lado terminava a partida antes de o pedido de pausa chegar, o outro ficava pausado para sempre. Agora quem termina envia `pz:fin` e o outro volta e também termina.
+6. `rs{a:-1}` (pedido legítimo de reenvio logo no começo) era tratado como inválido; agora é aceito.
+
+Nível/gravidade: no online `levelUps` continua ligado (a cada 10 linhas sobe 1 nível; não muda).
+

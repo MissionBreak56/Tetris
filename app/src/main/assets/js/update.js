@@ -54,10 +54,11 @@ const Updater = {
     if (show1 || ['downloading', 'installing', 'needPermission'].includes(this.st)) this.showDialog(); else this.hideDialog();
     this.refreshSheet();
   },
-  showDialog() { if (typeof state !== 'undefined' && state !== 'MENU' && !this.manual) { this.pendingShow = true; return; } this.pendingShow = false; this.paint(); show('updPanel'); },
+  /** Nunca aparece por cima de uma partida (o painel é um overlay: engoliria os toques e os comandos ficariam "mortos"); espera o menu. */
+  showDialog() { if (typeof state !== 'undefined' && state !== 'MENU') { this.pendingShow = true; return; } this.pendingShow = false; this.paint(); show('updPanel'); },
   hideDialog() { hide('updPanel'); },
   /** Chamado ao voltar ao menu: mostra o aviso que ficou pendente durante uma partida. */
-  maybeShow() { if (this.pendingShow && this.st === 'available') this.showDialog(); },
+  maybeShow() { if (this.pendingShow && this.st !== 'idle' && this.st !== 'checking') this.showDialog(); },
   refreshSheet() { if (typeof Sheet !== 'undefined' && $('sheetTitle') && $('sheetTitle').textContent === 'Atualizações' && $('sheet').classList.contains('on')) Sheet.refresh(); },
   fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; },
   paint() {

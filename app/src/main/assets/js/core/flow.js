@@ -5,7 +5,7 @@ function show(id){ $(id).classList.add('on'); }
 function hide(id){ $(id).classList.remove('on'); }
 /** Botão "Retry" da tela final: volta ao padrão. A tela final ONLINE troca o texto/estado dele ("Aguardando o oponente…", desligado) e isso não pode vazar para outros modos. */
 function resetRetryBtn(){ const b=$('bRetry'); b.textContent='Retry'; b.disabled=false; }
-function hideAll(){ ['menu','sheet','confirmBox','pausePanel','endPanel'].forEach(hide); resetRetryBtn(); }
+function hideAll(){ ['menu','sheet','confirmBox','pausePanel','endPanel','pzAsk'].forEach(hide); $('pzBanner').classList.remove('on'); resetRetryBtn(); }      // pzAsk (escolha online) também: um overlay esquecido engole os toques da partida seguinte
 function restartAnim(el,cls){ el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
 
 function startGame(mode,opts){
@@ -92,8 +92,8 @@ function pzRender(){
   if(z.st==='paused'){ hide('pzAsk'); renderPause(); } else if($('pzAsk').classList.contains('on')) renderPzAsk();
 }
 function pzHideUi(wasPaused){ hide('pzAsk'); $('pzBanner').classList.remove('on'); if(wasPaused) hide('pausePanel'); }
-function pauseEnterOnline(){ pauseFrom='VERSUS'; state='PAUSED'; stopMusic(); tS=null; try{ if(AC&&AC.suspend) AC.suspend(); }catch(e){} hide('pzAsk'); $('pzBanner').classList.remove('on'); hide('confirmBox'); renderPause(); show('pausePanel'); }
-function pauseLeaveOnline(){ hide('pausePanel'); hide('confirmBox'); state='VERSUS'; try{ac();}catch(e){} startMusic(); }
+function pauseEnterOnline(){ Versus.releaseTouches(); pauseFrom='VERSUS'; state='PAUSED'; stopMusic(); tS=null; try{ if(AC&&AC.suspend) AC.suspend(); }catch(e){} hide('pzAsk'); $('pzBanner').classList.remove('on'); hide('confirmBox'); renderPause(); show('pausePanel'); }
+function pauseLeaveOnline(){ Versus.releaseTouches(); hide('pausePanel'); hide('confirmBox'); state='VERSUS'; try{ac();}catch(e){} startMusic(); }
 function renderPauseOnline(b){
   const z=Net.pz, on=Net.pzPeerName();
   b.appendChild(kv('Modo','Online'));
