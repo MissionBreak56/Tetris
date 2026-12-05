@@ -3,7 +3,6 @@ name: Build & Release APK
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -52,7 +51,7 @@ jobs:
 
   build:
     needs: test
-    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,8 +71,8 @@ jobs:
           if [ -n "$KS_B64" ]; then
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "pass=$KS_PASS" >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "::error::Release por tag exige os secrets KEYSTORE_BASE64 e KEYSTORE_PASSWORD (ver docs/SIGNING.md). Nada foi publicado."
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "::error::Release da main exige os secrets KEYSTORE_BASE64 e KEYSTORE_PASSWORD (ver docs/SIGNING.md). Nenhum APK não-assinado será publicado."
             exit 1
           else
             echo "Build de teste sem secrets: chave temporária (NÃO publique este APK)"
@@ -91,14 +90,19 @@ jobs:
         run: gradle :app:assembleRelease --no-daemon
       - name: Rename APK
         run: |
-          APK="Tetris-${GITHUB_REF_NAME//\//-}"        # nome de branch com "/" (execução manual) não vira pasta; tags não mudam
-          echo "APKNAME=$APK" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          else
+            VERSION=$(sed -n "s/.*versionName '\\([^']*\\)'.*/\\1/p" app/build.gradle | head -n1)
+            RELEASE_TAG="v$VERSION"
+          fi
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          APK="Tetris-$RELEASE_TAG"
           cp app/build/outputs/apk/release/app-release.apk "$APK.apk"
-          # checksum SHA-256 publicado junto do APK: o app recusa a atualização se não houver ou não conferir
           sha256sum "$APK.apk" > "$APK.apk.sha256"
           cat "$APK.apk.sha256"
       - name: Mostrar impressão digital da assinatura
-        run: keytool -printcert -jarfile "$APKNAME.apk" | grep -E "Owner|SHA256"
+        run: keytool -printcert -jarfile "Tetris-$RELEASE_TAG.apk" | grep -E "Owner|SHA256"
       - uses: actions/upload-artifact@v4
         with:
           name: apk
@@ -106,10 +110,10 @@ jobs:
             Tetris-*.apk
             Tetris-*.apk.sha256
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" Tetris-${{ github.ref_name }}.apk Tetris-${{ github.ref_name }}.apk.sha256 \
-            --title "Tetris ${{ github.ref_name }}" \
-            --notes "Tetris offline e sem anúncios. Todos os modos na tela inicial (Classic, 2 Minutes, Strategy, Zen, Sprint 40, Daily, Custom, Versus, Torneio e Tutorial). APK assinado com a chave de release do projeto (impressão digital em docs/SIGNING.md). Requer Android 6.0 ou superior."
+          gh release create "$RELEASE_TAG" "Tetris-$RELEASE_TAG.apk" "Tetris-$RELEASE_TAG.apk.sha256" \
+            --title "Tetris $RELEASE_TAG" \
+            --notes "Tetris 1.9.5: tutorial com mão-guia animada para mover, girar, descer, derrubar, guardar peças e completar linhas. Demonstrações no tabuleiro real, controles existentes preservados e testes de regressão adicionados. Requer Android 6.0 ou superior."
