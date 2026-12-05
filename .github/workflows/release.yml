@@ -71,8 +71,8 @@ jobs:
           if [ -n "$KS_B64" ]; then
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "pass=$KS_PASS" >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            echo "::error::Release da main exige os secrets KEYSTORE_BASE64 e KEYSTORE_PASSWORD (ver docs/SIGNING.md). Nenhum APK não-assinado será publicado."
+          elif [[ "$GITHUB_REF" == refs/tags/* || "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "::error::Release por tag exige os secrets KEYSTORE_BASE64 e KEYSTORE_PASSWORD (ver docs/SIGNING.md). Nada foi publicado."
             exit 1
           else
             echo "Build de teste sem secrets: chave temporária (NÃO publique este APK)"
