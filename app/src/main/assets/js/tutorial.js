@@ -49,3 +49,4 @@ Modes.add(90, 'Tutorial', () => {
     if (!sv.done && sv.step > 0) b.appendChild(btn('Continuar do passo ' + (sv.step + 1), () => startTutorial(sv.step)));
   });
 }, 'tutorial');
+
