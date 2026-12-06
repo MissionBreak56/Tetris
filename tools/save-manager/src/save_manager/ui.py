@@ -1,91 +1,254 @@
-import json,shutil,tkinter as tk
+import json, shutil, tkinter as tk
 from datetime import datetime
 from pathlib import Path
-from tkinter import ttk,filedialog,messagebox,simpledialog
-from .core import open_save,PasswordRequired,JSON_KEYS,validate_data
+from tkinter import ttk, filedialog, messagebox, simpledialog
+from .core import open_save, PasswordRequired, JSON_KEYS, validate_data, unlock_all_content
+
+FIELD_INFO = {
+ "bestScore":("Recordes","Melhor pontuação","Maior pontuação registrada no perfil."),
+ "bestScore2Minutes":("Recordes","Recorde de 2 minutos","Melhor resultado no modo de 2 minutos."),
+ "bestScoreStrategy":("Recordes","Recorde de estratégia","Melhor resultado no modo estratégia."),
+ "bestSprintMs":("Recordes","Tempo de Sprint","Melhor tempo registrado no Sprint."),
+ "stats":("Estatísticas","Estatísticas gerais","Partidas, pontuação, linhas, níveis e desempenho por modo."),
+ "history":("Estatísticas","Histórico de partidas","Resultados recentes e histórico de jogos."),
+ "achv":("Conquistas","Conquistas desbloqueadas","Registro de conquistas concluídas."),
+ "rewards":("Recompensas","Estrelas recebidas","Recompensas concedidas por conquistas e desafios."),
+ "spent":("Desbloqueios","Temas e skins liberados","Itens cosméticos comprados/desbloqueados com estrelas."),
+ "themes":("Personalização","Temas personalizados","Temas criados pelo jogador."),
+ "skin":("Personalização","Skin das peças","Aparência atual das peças."),
+ "index_bg":("Personalização","Plano de fundo","Plano de fundo selecionado."),
+ "dynTheme":("Personalização","Tema dinâmico","Ativa ou desativa a troca automática de temas."),
+ "custom":("Modos e desafios","Desafios personalizados","Desafios criados pelo jogador."),
+ "daily":("Modos e desafios","Desafios diários","Progresso dos desafios diários."),
+ "tourney":("Modos e desafios","Torneios","Dados de torneios."),
+ "tourneyWins":("Modos e desafios","Vitórias em torneios","Registro de vitórias em torneios."),
+ "replays":("Replays","Replays salvos","Partidas gravadas para reprodução."),
+ "ghost":("Replays","Dados de fantasma","Dados usados para corridas contra fantasmas."),
+ "ghostRace":("Replays","Corrida fantasma","Configuração da corrida contra fantasma."),
+ "h2h":("Modo versus","Confrontos","Histórico e dados de confrontos."),
+ "ctl":("Controles","Controles personalizados","Mapeamento dos controles."),
+ "tut":("Progresso","Tutorial","Progresso do tutorial."),
+ "zenLevel":("Progresso","Nível Zen","Nível salvo no modo Zen."),
+ "startLevel":("Jogo","Nível inicial","Nível usado ao iniciar uma partida."),
+ "isSound":("Configurações","Efeitos sonoros","Ativa ou desativa efeitos sonoros."),
+ "isMusic":("Configurações","Música","Ativa ou desativa a música."),
+ "musicVol":("Configurações","Volume da música","Volume da trilha sonora."),
+ "sfxVol":("Configurações","Volume dos efeitos","Volume dos efeitos sonoros."),
+ "isShowGhost":("Configurações","Mostrar fantasma","Exibe a posição projetada da peça."),
+ "isTouchControl":("Configurações","Controles de toque","Usa controles por toque."),
+ "isVabiration":("Configurações","Vibração","Ativa ou desativa vibração."),
+ "isFx":("Configurações","Efeitos visuais","Ativa ou desativa efeitos visuais."),
+ "isPerf":("Configurações","Modo desempenho","Configuração de desempenho."),
+ "updAuto":("Configurações","Atualização automática","Preferência de atualização automática."),
+ "oppView":("Modo versus","Visualização do oponente","Configuração de visualização do adversário."),
+ "vibMap":("Controles","Mapa de vibração","Configuração de vibração por controle."),
+}
+CATEGORIES = ["Todos"] + sorted({v[0] for v in FIELD_INFO.values()}) + ["Outros"]
+
 class SaveManagerApp:
- def __init__(self,r):
-  self.root=r;r.title("Tetris Save Manager");r.geometry("1020x660");r.minsize(820,540);self.doc=None;self.profile_id=None
-  s=ttk.Style()
-  try:s.theme_use("vista")
-  except tk.TclError:pass
-  s.configure("Treeview",rowheight=27,font=("Segoe UI",9))
-  top=ttk.Frame(r,padding=12);top.pack(fill="x");ttk.Label(top,text="TETRIS SAVE MANAGER",font=("Segoe UI",16,"bold")).pack(side="left");ttk.Button(top,text="Abrir backup",command=self.open_file).pack(side="right")
-  self.path=ttk.Label(r,text="Abra um arquivo .json ou .tmb exportado pelo Tetris.",padding=(14,0));self.path.pack(anchor="w")
-  pane=ttk.Panedwindow(r,orient="horizontal");pane.pack(fill="both",expand=True,padx=12,pady=12);left=ttk.Frame(pane,padding=8);right=ttk.Frame(pane,padding=8);pane.add(left,weight=1);pane.add(right,weight=4)
+ def __init__(self, root):
+  self.root=root; root.title("Tetris Save Manager"); root.geometry("1240x790"); root.minsize(980,650)
+  self.doc=None; self.profile_id=None; self.original={}; self.filter_var=tk.StringVar(); self.category_var=tk.StringVar(value="Todos")
+  style=ttk.Style()
+  try: style.theme_use("vista")
+  except tk.TclError: pass
+  style.configure("Treeview",rowheight=29,font=("Segoe UI",9))
+  style.configure("Title.TLabel",font=("Segoe UI",16,"bold"))
+  top=ttk.Frame(root,padding=12); top.pack(fill="x")
+  ttk.Label(top,text="TETRIS SAVE MANAGER",style="Title.TLabel").pack(side="left")
+  ttk.Button(top,text="Abrir backup",command=self.open_file).pack(side="right",padx=4)
+  ttk.Button(top,text="Liberar tudo do game",command=self.unlock_all).pack(side="right",padx=4)
+  self.path=ttk.Label(root,text="Abra um backup .json ou .tmb exportado pelo Tetris.",padding=(14,0)); self.path.pack(anchor="w")
+  pane=ttk.Panedwindow(root,orient="horizontal"); pane.pack(fill="both",expand=True,padx=12,pady=10)
+  left=ttk.Frame(pane,padding=8); right=ttk.Frame(pane,padding=8); pane.add(left,weight=1); pane.add(right,weight=4)
   ttk.Label(left,text="PERFIS",font=("Segoe UI",10,"bold")).pack(anchor="w")
   self.profiles=ttk.Treeview(left,columns=("games","best"),show="tree headings",height=12)
-  for col,title,width in [("#0","Perfil",130),("games","Partidas",65),("best","Recorde",85)]:self.profiles.heading(col,text=title);self.profiles.column(col,width=width)
-  self.profiles.pack(fill="both",expand=True,pady=8);self.profiles.bind("<<TreeviewSelect>>",self.select_profile)
-  self.summary=tk.StringVar(value="Nenhum save carregado.");ttk.Label(left,textvariable=self.summary,wraplength=220).pack(anchor="w")
-  ttk.Label(right,text="DADOS DO PERFIL",font=("Segoe UI",10,"bold")).pack(anchor="w")
-  self.keys=ttk.Treeview(right,columns=("value","type"),show="tree headings")
-  for col,title,width in [("#0","Campo",190),("value","Valor",440),("type","Formato",80)]:self.keys.heading(col,text=title);self.keys.column(col,width=width)
-  sb=ttk.Scrollbar(right,orient="vertical",command=self.keys.yview);self.keys.configure(yscrollcommand=sb.set);self.keys.pack(side="left",fill="both",expand=True,pady=8);sb.pack(side="right",fill="y");self.keys.bind("<Double-1>",lambda _e:self.edit())
-  foot=ttk.Frame(r,padding=12);foot.pack(fill="x");self.status=tk.StringVar(value="Offline • arquivos processados localmente");ttk.Label(foot,textvariable=self.status).pack(side="left")
-  ttk.Button(foot,text="Editar campo",command=self.edit).pack(side="right",padx=3);ttk.Button(foot,text="Salvar cópia…",command=self.save_copy).pack(side="right",padx=3);ttk.Button(foot,text="Substituir original + backup",command=self.overwrite).pack(side="right",padx=3)
+  for col,title,width in [("#0","Perfil",140),("games","Partidas",65),("best","Recorde",85)]:
+   self.profiles.heading(col,text=title); self.profiles.column(col,width=width)
+  self.profiles.pack(fill="both",expand=True,pady=8); self.profiles.bind("<<TreeviewSelect>>",self.select_profile)
+  self.summary=tk.StringVar(value="Nenhum save carregado.")
+  ttk.Label(left,textvariable=self.summary,wraplength=220,justify="left").pack(anchor="w",pady=8)
+  ttk.Label(left,text="DICA",font=("Segoe UI",9,"bold")).pack(anchor="w",pady=(18,2))
+  ttk.Label(left,text="Selecione um campo para ver sua descrição. Dê dois cliques para editar e conferir a prévia antes de aplicar.",wraplength=220,justify="left").pack(anchor="w")
+  ttk.Label(right,text="EDITOR DE DADOS",font=("Segoe UI",10,"bold")).pack(anchor="w")
+  filters=ttk.Frame(right); filters.pack(fill="x",pady=(8,6))
+  ttk.Label(filters,text="Categoria").pack(side="left")
+  self.category=ttk.Combobox(filters,textvariable=self.category_var,values=CATEGORIES,state="readonly",width=22)
+  self.category.pack(side="left",padx=(5,12)); self.category.bind("<<ComboboxSelected>>",lambda _e:self.show_keys())
+  ttk.Label(filters,text="Buscar").pack(side="left")
+  search=ttk.Entry(filters,textvariable=self.filter_var); search.pack(side="left",fill="x",expand=True,padx=5)
+  self.filter_var.trace_add("write",lambda *_:self.show_keys())
+  self.keys=ttk.Treeview(right,columns=("value","type","state"),show="tree headings",height=15)
+  for col,title,width in [("#0","Campo",210),("value","Valor atual",390),("type","Formato",75),("state","Estado",95)]:
+   self.keys.heading(col,text=title); self.keys.column(col,width=width)
+  sb=ttk.Scrollbar(right,orient="vertical",command=self.keys.yview); self.keys.configure(yscrollcommand=sb.set)
+  self.keys.pack(side="left",fill="both",expand=True); sb.pack(side="right",fill="y")
+  self.keys.bind("<<TreeviewSelect>>",self.show_details); self.keys.bind("<Double-1>",lambda _e:self.edit())
+  detail=ttk.LabelFrame(right,text="O que este campo faz",padding=10); detail.pack(fill="x",pady=(9,0))
+  self.detail_title=tk.StringVar(value="Nenhum campo selecionado")
+  self.detail_desc=tk.StringVar(value="Selecione um campo na lista.")
+  self.detail_current=tk.StringVar(value="Valor atual: —")
+  ttk.Label(detail,textvariable=self.detail_title,font=("Segoe UI",10,"bold")).pack(anchor="w")
+  ttk.Label(detail,textvariable=self.detail_desc,wraplength=850,justify="left").pack(anchor="w",pady=3)
+  ttk.Label(detail,textvariable=self.detail_current,wraplength=850,justify="left").pack(anchor="w")
+  foot=ttk.Frame(root,padding=12); foot.pack(fill="x")
+  self.status=tk.StringVar(value="Offline • dados processados localmente")
+  ttk.Label(foot,textvariable=self.status).pack(side="left")
+  ttk.Button(foot,text="Editar campo",command=self.edit).pack(side="right",padx=3)
+  ttk.Button(foot,text="Salvar cópia…",command=self.save_copy).pack(side="right",padx=3)
+  ttk.Button(foot,text="Substituir original + backup",command=self.overwrite).pack(side="right",padx=3)
+
  def open_file(self):
-  p=filedialog.askopenfilename(filetypes=[("Backups Tetris","*.json *.tmb"),("Todos","*.*")])
-  if not p:return
+  path=filedialog.askopenfilename(filetypes=[("Backups Tetris","*.json *.tmb"),("Todos","*.*")])
+  if not path:return
   try:
-   try:self.doc=open_save(p)
+   try: document=open_save(path)
    except PasswordRequired:
-    pw=simpledialog.askstring("Backup protegido","Senha do arquivo TMB:",show="*")
-    if pw is None:return
-    self.doc=open_save(p,pw)
-   self.path.configure(text=str(self.doc.path));self.populate();self.status.set(("TMB protegido" if self.doc.encrypted else self.doc.kind.upper())+" • arquivo validado")
-  except Exception as e:messagebox.showerror("Não foi possível abrir",str(e))
+    password=simpledialog.askstring("Backup protegido","Senha do arquivo TMB:",show="*")
+    if password is None:return
+    document=open_save(path,password)
+   self.doc=document; self.original=json.loads(json.dumps(document.data))
+   self.path.configure(text=str(document.path)); self.populate()
+   self.status.set(("TMB protegido" if document.encrypted else document.kind.upper())+" • arquivo validado")
+  except Exception as exc: messagebox.showerror("Não foi possível abrir",str(exc))
+
  def populate(self):
-  for x in self.profiles.get_children():self.profiles.delete(x)
+  for item in self.profiles.get_children(): self.profiles.delete(item)
   info=validate_data(self.doc.data)
-  for p in info["summary"]:self.profiles.insert("","end",iid=p["id"],text=p["name"],values=(p["games"],f'{p["best"]:,}'.replace(",",".")))
+  for profile in info["summary"]:
+   self.profiles.insert("","end",iid=profile["id"],text=profile["name"],values=(profile["games"],f'{profile["best"]:,}'.replace(",",".")))
   target=info["current"] if info["current"] in self.doc.data["profiles"] else next(iter(self.doc.data["profiles"]))
-  self.profiles.selection_set(target);self.profile_id=target;self.show_keys();self.summary.set(f'{len(info["profiles"])} perfil(is) • ativo: {info["current"]}')
+  self.profiles.selection_set(target); self.profile_id=target; self.show_keys()
+  self.summary.set(f'{len(info["profiles"])} perfil(is) • perfil ativo: {info["current"]}')
+
  def select_profile(self,_=None):
-  s=self.profiles.selection()
-  if s:self.profile_id=s[0];self.show_keys()
+  selected=self.profiles.selection()
+  if selected: self.profile_id=selected[0]; self.show_keys()
+
+ def field_meta(self,key):
+  if key in FIELD_INFO:return FIELD_INFO[key]
+  return ("Outros",key,"Campo adicional preservado pelo jogo. O editor não altera seu significado interno.")
+
  def show_keys(self):
-  for x in self.keys.get_children():self.keys.delete(x)
+  for item in self.keys.get_children(): self.keys.delete(item)
   if not self.doc or not self.profile_id:return
-  for k,v in sorted(self.doc.data["profiles"].get(self.profile_id,{}).items()):
-   typ="JSON" if k in JSON_KEYS else "Texto"
-   try:preview=json.dumps(json.loads(v),ensure_ascii=False) if typ=="JSON" else v
-   except Exception:preview="[JSON inválido]"
-   if len(preview)>120:preview=preview[:117]+"…"
-   self.keys.insert("","end",iid=k,text=k,values=(preview,typ))
+  category=self.category_var.get(); query=self.filter_var.get().strip().casefold()
+  values=self.doc.data["profiles"].get(self.profile_id,{})
+  original=self.original.get("profiles",{}).get(self.profile_id,{})
+  for key,value in sorted(values.items(),key=lambda pair:(self.field_meta(pair[0])[0],self.field_meta(pair[0])[1].casefold())):
+   group,label,desc=self.field_meta(key)
+   if category!="Todos" and group!=category:continue
+   if query and query not in (key+" "+label+" "+desc).casefold():continue
+   is_json=key in JSON_KEYS
+   try: preview=json.dumps(json.loads(value),ensure_ascii=False) if is_json else value
+   except Exception: preview="[JSON inválido]"
+   if len(preview)>110:preview=preview[:107]+"…"
+   changed=original.get(key)!=value
+   self.keys.insert("","end",iid=key,text=label,values=(preview,"JSON" if is_json else "Texto","Modificado" if changed else "Original"),tags=("changed",) if changed else ())
+  self.keys.tag_configure("changed",foreground="#b05a00")
+
+ def show_details(self,_=None):
+  selected=self.keys.selection()
+  if not selected or not self.doc:return
+  key=selected[0];group,label,desc=self.field_meta(key);value=self.doc.data["profiles"][self.profile_id].get(key,"")
+  self.detail_title.set(f"{label}  •  {key}  •  {group}")
+  self.detail_desc.set(desc)
+  self.detail_current.set("Valor atual: "+(value[:500]+("…" if len(value)>500 else "")))
+
  def edit(self):
-  if not self.doc or not self.profile_id:messagebox.showinfo("Editor","Abra um backup primeiro.");return
-  s=self.keys.selection()
-  if not s:messagebox.showinfo("Editor","Selecione um campo.");return
-  k=s[0];old=self.doc.data["profiles"][self.profile_id][k];w=tk.Toplevel(self.root);w.title("Editar: "+k);w.geometry("680x440");w.transient(self.root);w.grab_set()
-  ttk.Label(w,text=f"Perfil: {self.profile_id}    Campo: {k}",padding=10).pack(anchor="w");t=tk.Text(w,wrap="none",font=("Consolas",10),undo=True)
-  if k in JSON_KEYS:
-   try:old=json.dumps(json.loads(old),ensure_ascii=False,indent=2)
+  if not self.doc or not self.profile_id:
+   messagebox.showinfo("Editor","Abra um backup primeiro."); return
+  selected=self.keys.selection()
+  if not selected:
+   messagebox.showinfo("Editor","Selecione um campo."); return
+  key=selected[0]; old=self.doc.data["profiles"][self.profile_id][key]
+  group,label,description=self.field_meta(key)
+  win=tk.Toplevel(self.root); win.title("Editar campo • "+label); win.geometry("940x650"); win.minsize(760,520); win.transient(self.root); win.grab_set()
+  ttk.Label(win,text=f"{label}  |  {key}",font=("Segoe UI",13,"bold"),padding=12).pack(anchor="w")
+  ttk.Label(win,text=description,wraplength=880,padding=(12,0)).pack(anchor="w")
+  panes=ttk.Panedwindow(win,orient="horizontal"); panes.pack(fill="both",expand=True,padx=12,pady=10)
+  before=ttk.LabelFrame(panes,text="ANTES • valor salvo",padding=6)
+  after=ttk.LabelFrame(panes,text="DEPOIS • proposta",padding=6)
+  panes.add(before,weight=1); panes.add(after,weight=1)
+  old_text=old
+  if key in JSON_KEYS:
+   try:old_text=json.dumps(json.loads(old),ensure_ascii=False,indent=2)
    except Exception:pass
-  t.insert("1.0",old);t.pack(fill="both",expand=True,padx=10,pady=8)
-  ttk.Label(w,text="JSON completo: será validado." if k in JSON_KEYS else "Até 40 caracteres: letras, números, ponto, hífen e sublinhado.",padding=8).pack(anchor="w")
+  original_view=tk.Text(before,wrap="none",font=("Consolas",9),height=18)
+  original_view.insert("1.0",old_text); original_view.configure(state="disabled"); original_view.pack(fill="both",expand=True)
+  editor=tk.Text(after,wrap="none",font=("Consolas",9),height=18,undo=True)
+  editor.insert("1.0",old_text); editor.pack(fill="both",expand=True)
+  preview=tk.StringVar(value="Nenhuma alteração proposta.")
+  ttk.Label(win,textvariable=preview,wraplength=880,padding=8).pack(anchor="w")
+  def update_preview(_event=None):
+   proposed=editor.get("1.0","end-1c")
+   if proposed==old_text: preview.set("Sem alterações.")
+   else: preview.set(f"Alteração pendente: {len(old_text)} → {len(proposed)} caracteres. O valor novo só será aplicado após confirmação.")
+  editor.bind("<KeyRelease>",update_preview)
+  buttons=ttk.Frame(win,padding=10); buttons.pack(fill="x")
   def apply():
-   try:self.doc.set_value(self.profile_id,k,t.get("1.0","end-1c"));self.show_keys();self.status.set("Alterações pendentes • ainda não gravadas");w.destroy()
-   except Exception as e:messagebox.showerror("Valor inválido",str(e),parent=w)
-  ttk.Button(w,text="Aplicar alteração",command=apply).pack(anchor="e",padx=10,pady=10)
- def write(self,p,backup=False):
-  content=self.doc.encoded();target=Path(p);bak=None
+   proposed=editor.get("1.0","end-1c")
+   if proposed==old_text:win.destroy();return
+   if not messagebox.askyesno("Confirmar alteração",f"Aplicar a mudança em {label} ({key}) no perfil {self.profile_id}?",parent=win):return
+   try:
+    self.doc.set_value(self.profile_id,key,proposed)
+    self.show_keys();self.status.set("Alterações pendentes • ainda não gravadas");win.destroy()
+   except Exception as exc:messagebox.showerror("Valor inválido",str(exc),parent=win)
+  ttk.Button(buttons,text="Cancelar",command=win.destroy).pack(side="right",padx=4)
+  ttk.Button(buttons,text="Aplicar alteração",command=apply).pack(side="right",padx=4)
+
+ def unlock_all(self):
+  if not self.doc or not self.profile_id:
+   messagebox.showinfo("Liberar tudo","Abra um backup e selecione um perfil primeiro.");return
+  profile=self.doc.data["profiles"][self.profile_id]
+  def read_count(key):
+   try:return len(json.loads(profile.get(key,"{}")))
+   except Exception:return 0
+  summary=(f"Perfil: {self.profile_id}\n\n"
+   "Esta ação vai:\n"
+   "• Desbloquear as 30 conquistas cadastradas no jogo;\n"
+   "• Liberar os 8 temas extras (4 a 11);\n"
+   "• Liberar as 5 skins especiais;\n"
+   "• Registrar as recompensas de estrelas correspondentes.\n\n"
+   "Não vai apagar replays, histórico, configurações ou desafios. "
+   "Também não vai inventar partidas, pontuações ou estatísticas.\n\n"
+   f"Conquistas já registradas: {read_count('achv')} • itens já liberados: {read_count('spent')}\n\n"
+   "Deseja aplicar esses desbloqueios neste perfil?")
+  if not messagebox.askyesno("Prévia • Liberar tudo",summary,parent=self.root):return
+  try:
+   result=unlock_all_content(self.doc.data,self.profile_id)
+   self.doc.dirty=True;self.show_keys()
+   self.status.set("Desbloqueios aplicados • salve uma cópia para gravar no arquivo")
+   messagebox.showinfo("Desbloqueios aplicados",
+    f"Novas conquistas: {result['achievements']} de {result['achievement_total']}\n"
+    f"Novos itens: {result['unlocks']} de {result['unlock_total']}\n\n"
+    "As alterações estão apenas na memória até você salvar o backup.")
+  except Exception as exc:messagebox.showerror("Falha ao desbloquear",str(exc))
+
+ def write(self,path,backup=False):
+  content=self.doc.encoded(); target=Path(path)
   if backup and target.exists():
-   bak=target.with_suffix(target.suffix+".bak")
-   if bak.exists():bak=target.with_suffix(target.suffix+".bak."+datetime.now().strftime("%Y%m%d-%H%M%S"))
-   shutil.copy2(target,bak)
-  tmp=target.with_suffix(target.suffix+".tmp");tmp.write_bytes(content);tmp.replace(target);self.doc.path=target;self.doc.dirty=False;self.path.configure(text=str(target));self.status.set("Salvo e validado")
+   backup_path=target.with_suffix(target.suffix+".bak")
+   if backup_path.exists():backup_path=target.with_suffix(target.suffix+".bak."+datetime.now().strftime("%Y%m%d-%H%M%S"))
+   shutil.copy2(target,backup_path)
+  temp=target.with_suffix(target.suffix+".tmp");temp.write_bytes(content);temp.replace(target)
+  self.doc.path=target;self.doc.dirty=False;self.original=json.loads(json.dumps(self.doc.data))
+  self.path.configure(text=str(target));self.status.set("Salvo e validado");self.show_keys()
   messagebox.showinfo("Concluído","Arquivo salvo.\n\nImporte-o no Tetris: Configurações → Backup e restauração → Importar backup.")
+
  def save_copy(self):
   if not self.doc:return
-  ext=".tmb" if self.doc.kind=="tmb" else ".json";p=filedialog.asksaveasfilename(defaultextension=ext,initialfile="tetris-save-editado"+ext,filetypes=[("Backup Tetris",f"*{ext}")])
-  if p:
-   try:self.write(p)
-   except Exception as e:messagebox.showerror("Falha ao salvar",str(e))
+  ext=".tmb" if self.doc.kind=="tmb" else ".json"
+  path=filedialog.asksaveasfilename(defaultextension=ext,initialfile="tetris-save-editado"+ext,filetypes=[("Backup Tetris",f"*{ext}")])
+  if path:
+   try:self.write(path)
+   except Exception as exc:messagebox.showerror("Falha ao salvar",str(exc))
+
  def overwrite(self):
   if not self.doc:return
   if not messagebox.askyesno("Confirmar","Substituir o original? Uma cópia .bak será criada antes."):return
   try:self.write(self.doc.path,True)
-  except Exception as e:messagebox.showerror("Falha ao salvar",str(e))
+  except Exception as exc:messagebox.showerror("Falha ao salvar",str(exc))
+
 def run():
- r=tk.Tk();SaveManagerApp(r);r.mainloop()
+ root=tk.Tk();SaveManagerApp(root);root.mainloop()
