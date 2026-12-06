@@ -3,6 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="Tetris Save Manager"
+        android:icon="@drawable/ic_tetris_blocks"
         android:theme="@style/SaveManagerTheme"
         android:usesCleartextTraffic="false">
         <activity
