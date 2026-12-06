@@ -82,4 +82,5 @@ class Tests(unittest.TestCase):
   self.assertEqual(first["unlocks"],len(GAME_UNLOCKS))
   self.assertEqual(second["achievements"],0)
   self.assertEqual(second["unlocks"],0)
-\nif __name__=="__main__":unittest.main()
+
+if __name__=="__main__":unittest.main()
