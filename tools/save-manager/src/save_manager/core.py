@@ -261,16 +261,25 @@ def set_progress_metric(data, profile_id, path, value):
   raise SaveError("Estatísticas inválidas.") from exc
  node = stats
  for part in path[:-1]:
-  if not isinstance(node, dict) or part not in node:
+  if isinstance(node, dict) and part in node:
+   node = node[part]
+  elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+   node = node[int(part)]
+  else:
    raise SaveError("A métrica não existe no save; novos campos não serão inventados.")
-  node = node[part]
  key = path[-1]
- if not isinstance(node, dict) or key not in node:
+ if isinstance(node, dict) and key in node:
+  old = node[key]
+  setter = lambda new: node.__setitem__(key, new)
+ elif isinstance(node, list) and key.isdigit() and int(key) < len(node):
+  old = node[int(key)]
+  setter = lambda new: node.__setitem__(int(key), new)
+ else:
   raise SaveError("A métrica não existe no save; novos campos não serão inventados.")
- old = node[key]
  if isinstance(old, bool) or not isinstance(old, (int, float)):
   raise SaveError("A métrica selecionada não é numérica.")
- node[key] = value
+ setter(value)
  profile["stats"] = compact(stats)
  validate_data(data)
+ return {"before": old, "after": value}
  return {"before": old, "after": value}
