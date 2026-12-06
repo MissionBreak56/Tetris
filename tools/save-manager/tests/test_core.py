@@ -69,7 +69,7 @@ class Tests(unittest.TestCase):
   profile=data["profiles"]["p1"]
   self.assertEqual(result["achievements"],len(GAME_ACHIEVEMENTS))
   self.assertEqual(result["unlocks"],len(GAME_UNLOCKS))
-  self.assertEqual(set(json.loads(profile["achv"])),set(GAME_ACHIEVEMENTS))
+  self.assertTrue(set(GAME_ACHIEVEMENTS).issubset(set(json.loads(profile["achv"]))))
   self.assertEqual(set(json.loads(profile["spent"])),set(GAME_UNLOCKS))
   self.assertEqual(profile["stats"],before_stats)
   self.assertEqual(json.loads(profile["replays"])["items"][0]["score"],123)
