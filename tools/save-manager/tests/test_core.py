@@ -1,6 +1,6 @@
 import base64,hashlib,json,os,tempfile,unittest
 from pathlib import Path
-from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired,unlock_all_content,GAME_ACHIEVEMENTS,GAME_UNLOCKS,validate_data
+from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired,unlock_all_content,add_custom_stars,GAME_ACHIEVEMENTS,GAME_UNLOCKS,validate_data
 def fixture():
  st={"list":[{"id":"p1","name":"Thiago","av":2}],"current":"p1","next":2}
  return {"global":{"profiles":compact(st)},"profiles":{"p1":{"bestScore":"1200","stats":compact({"all":{"games":12,"bestScore":1200}}),"achv":compact({"first_win":True}),"history":"[]","themes":"[]"}}}
@@ -60,6 +60,26 @@ class Tests(unittest.TestCase):
   self.assertEqual(reopened.data["profiles"]["p1"]["hacked"],"opaque future field")
   self.p.write_bytes(reopened.encoded())
   self.assertEqual(open_save(self.p).data["profiles"]["p1"]["hacked"],"opaque future field")
+
+
+ def test_add_custom_stars(self):
+  data=fixture()
+  data["profiles"]["p1"]["rewards"]=compact({"existing":{"n":3,"t":100}})
+  data["profiles"]["p1"]["spent"]=compact({"theme:4":100})
+  result=add_custom_stars(data,"p1",250, timestamp=123456)
+  profile=data["profiles"]["p1"]
+  rewards=json.loads(profile["rewards"])
+  self.assertEqual(result,{"added":250,"balance_before":1,"balance_after":251})
+  self.assertEqual(rewards["existing"]["n"],3)
+  self.assertEqual(rewards["save_manager_manual_1"],{"n":250,"t":123456})
+  validate_data(data)
+
+ def test_add_custom_stars_rejects_invalid_amount(self):
+  data=fixture()
+  for amount in (0,-1,1.5,True,9007199254740992):
+   with self.subTest(amount=amount):
+    with self.assertRaises(SaveError):add_custom_stars(data,"p1",amount)
+
 
  def test_unlock_all_content_preserves_gameplay_data(self):
   data=fixture()
