@@ -156,6 +156,51 @@ GAME_UNLOCKS = tuple(
  ["skin:glass","skin:pixel","skin:outline","skin:candy","skin:metal"]
 )
 
+
+STAR_COSTS = {
+ "theme:4":2,"theme:5":2,"theme:6":2,"theme:7":4,"theme:8":3,"theme:9":3,"theme:10":3,"theme:11":3,
+ "skin:glass":3,"skin:pixel":2,"skin:outline":2,"skin:candy":3,"skin:metal":4,
+}
+
+def add_custom_stars(data, profile_id, amount, timestamp=None):
+ """Adiciona uma quantidade escolhida de estrelas como recompensa compatível com o jogo."""
+ import time
+ if profile_id not in data.get("profiles", {}):
+  raise SaveError("Perfil não encontrado.")
+ if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1 or amount > 9007199254740991:
+  raise SaveError("Informe uma quantidade inteira positiva dentro do limite numérico seguro.")
+ profile = data["profiles"][profile_id]
+ try:
+  rewards = json.loads(profile.get("rewards", "{}"))
+ except Exception as exc:
+  raise SaveError("Recompensas inválidas; não foi possível calcular as estrelas.") from exc
+ if not isinstance(rewards, dict):
+  raise SaveError("Estrutura de recompensas inválida.")
+ spent_raw = profile.get("spent", "{}")
+ try:
+  spent = json.loads(spent_raw)
+ except Exception as exc:
+  raise SaveError("Desbloqueios inválidos; não foi possível calcular o saldo.") from exc
+ if not isinstance(spent, dict):
+  raise SaveError("Estrutura de desbloqueios inválida.")
+ earned = 0
+ for reward in rewards.values():
+  value = reward.get("n", 0) if isinstance(reward, dict) else 0
+  if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+   earned += value
+ spent_total = sum(STAR_COSTS.get(key, 0) for key in spent)
+ current_balance = max(0, earned - spent_total)
+ if earned + amount > 9007199254740991:
+  raise SaveError("A quantidade ultrapassa o limite numérico seguro do jogo.")
+ index = 1
+ while f"save_manager_manual_{index}" in rewards:
+  index += 1
+ stamp = int(timestamp if timestamp is not None else time.time() * 1000)
+ rewards[f"save_manager_manual_{index}"] = {"n": amount, "t": stamp}
+ profile["rewards"] = compact(rewards)
+ validate_data(data)
+ return {"added": amount, "balance_before": current_balance, "balance_after": max(0, earned + amount - spent_total)}
+
 def unlock_all_content(data, profile_id, timestamp=None):
  """Marca como liberados cosméticos pagos e conquistas sem inventar estatísticas de partidas."""
  import time
