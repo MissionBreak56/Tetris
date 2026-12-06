@@ -24,7 +24,7 @@ const SaveEditor = {
   isJsonKey(key, raw) {
     if (Backup.JSON_KEYS.includes(key)) return true;
     const value = raw == null ? this.currentRaw(key) : raw;
-    return typeof value === 'string' && /^[\\s]*[\\[{]/.test(value);
+    return typeof value === 'string' && (value.trim().startsWith('{') || value.trim().startsWith('['));
   },
   displayValue(key, raw) {
     if (raw == null) return '';
@@ -37,7 +37,7 @@ const SaveEditor = {
     if (typeof value !== 'string' || value.length > Backup.MAX_VALUE) return 'Valor grande ou inválido';
     if (this.isJsonKey(key, value)) {
       try { JSON.parse(value); } catch (e) { return 'Este campo exige JSON válido'; }
-    } else if (!/^[\\w.\\-]{0,40}$/.test(value)) {
+    } else if (!/^[A-Za-z0-9_.-]{0,40}$/.test(value)) {
       return 'Este campo aceita somente letras, números, ponto, hífen e sublinhado (até 40 caracteres)';
     }
     return null;
