@@ -192,13 +192,13 @@ public final class MainActivity extends Activity {
         catch(Exception e){showError(e.getMessage());}
     }
 
-    private void addStars(int amount) {
+    private void addStars(long amount) {
         try {
             mutate();JSONObject p=profile();JSONObject rewards=new JSONObject(p.optString("rewards","{}"));
             JSONObject spent=new JSONObject(p.optString("spent","{}"));long earned=0,spentTotal=0;
             Iterator<String> it=rewards.keys();while(it.hasNext()){Object v=rewards.opt(it.next());if(v instanceof JSONObject)earned+=((JSONObject)v).optLong("n",0);}
             for(int i=0;i<SaveCodec.STAR_KEYS.length;i++)if(spent.has(SaveCodec.STAR_KEYS[i]))spentTotal+=SaveCodec.STAR_COSTS[i];
-            if(earned>Long.MAX_VALUE-amount)throw new Exception("Quantidade excede o limite numérico.");
+            if(amount<1||amount>9007199254740991L||earned>9007199254740991L-amount)throw new Exception("Quantidade excede o limite numérico seguro.");
             int index=1;while(rewards.has("save_manager_manual_"+index))index++;
             rewards.put("save_manager_manual_"+index,new JSONObject().put("n",amount).put("t",System.currentTimeMillis()));
             p.put("rewards",rewards.toString());refresh();
@@ -211,7 +211,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Adicionar estrelas").setMessage("Informe quantas estrelas deseja adicionar.").setView(input)
             .setNegativeButton("Cancelar",null).setPositiveButton("Adicionar",(d,w)->{
                 String v=input.getText().toString().trim();
-                try{long n=Long.parseLong(v);if(n<1||n>9007199254740991L)throw new NumberFormatException();addStars((int)Math.min(n,Integer.MAX_VALUE));}
+                try{long n=Long.parseLong(v);if(n<1||n>9007199254740991L)throw new NumberFormatException();addStars(n);}
                 catch(Exception e){showError("Informe um número inteiro positivo válido.");}
             }).show();
     }
