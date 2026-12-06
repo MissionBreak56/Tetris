@@ -2,7 +2,7 @@ import json, shutil, tkinter as tk
 from datetime import datetime
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox, simpledialog
-from .core import open_save, PasswordRequired, JSON_KEYS, validate_data, unlock_all_content
+from .core import open_save, PasswordRequired, JSON_KEYS, validate_data, unlock_all_content, add_custom_stars
 
 FIELD_INFO = {
  "bestScore":("Recordes","Melhor pontuação","Maior pontuação registrada no perfil."),
@@ -57,6 +57,7 @@ class SaveManagerApp:
   top=ttk.Frame(root,padding=12); top.pack(fill="x")
   ttk.Label(top,text="TETRIS SAVE MANAGER",style="Title.TLabel").pack(side="left")
   ttk.Button(top,text="Abrir backup",command=self.open_file).pack(side="right",padx=4)
+  ttk.Button(top,text="Adicionar estrelas",command=self.add_stars).pack(side="right",padx=4)
   ttk.Button(top,text="Liberar tudo do game",command=self.unlock_all).pack(side="right",padx=4)
   self.path=ttk.Label(root,text="Abra um backup .json ou .tmb exportado pelo Tetris.",padding=(14,0)); self.path.pack(anchor="w")
   pane=ttk.Panedwindow(root,orient="horizontal"); pane.pack(fill="both",expand=True,padx=12,pady=10)
@@ -196,6 +197,34 @@ class SaveManagerApp:
    except Exception as exc:messagebox.showerror("Valor inválido",str(exc),parent=win)
   ttk.Button(buttons,text="Cancelar",command=win.destroy).pack(side="right",padx=4)
   ttk.Button(buttons,text="Aplicar alteração",command=apply).pack(side="right",padx=4)
+
+
+ def add_stars(self):
+  if not self.doc or not self.profile_id:
+   messagebox.showinfo("Adicionar estrelas","Abra um backup e selecione um perfil primeiro.");return
+  raw=simpledialog.askstring("Adicionar estrelas","Quantas estrelas deseja adicionar?\n\nInforme um número inteiro positivo.",parent=self.root)
+  if raw is None:return
+  value=raw.strip().replace(".","").replace(" ","")
+  if not value.isdigit() or int(value)<=0:
+   messagebox.showerror("Quantidade inválida","Digite apenas um número inteiro positivo.",parent=self.root);return
+  amount=int(value)
+  try:
+   profile=self.doc.data["profiles"][self.profile_id]
+   rewards=json.loads(profile.get("rewards","{}"))
+   spent=json.loads(profile.get("spent","{}"))
+   from .core import STAR_COSTS
+   earned=sum((r.get("n",0) if isinstance(r,dict) else 0) for r in rewards.values())
+   spent_total=sum(STAR_COSTS.get(k,0) for k in spent)
+   before=max(0,earned-spent_total)
+   if not messagebox.askyesno("Confirmar estrelas",
+    f"Perfil: {self.profile_id}\nSaldo atual: {before:,} ⭐\nAdicionar: {amount:,} ⭐\nNovo saldo: {before+amount:,} ⭐\n\nConfirmar?",parent=self.root):return
+   result=add_custom_stars(self.doc.data,self.profile_id,amount)
+   self.doc.dirty=True;self.show_keys()
+   self.status.set("Estrelas adicionadas • salve uma cópia para gravar no arquivo")
+   messagebox.showinfo("Estrelas adicionadas",
+    f"Foram adicionadas {result['added']:,} estrelas.\nSaldo disponível: {result['balance_after']:,} ⭐\n\nAs alterações estão na memória até salvar o backup.",parent=self.root)
+  except Exception as exc:messagebox.showerror("Falha ao adicionar estrelas",str(exc),parent=self.root)
+
 
  def unlock_all(self):
   if not self.doc or not self.profile_id:
