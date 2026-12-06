@@ -24,6 +24,23 @@ class Tests(unittest.TestCase):
  def test_json_edit_roundtrip(self):
   json_file(self.p);d=open_save(self.p);d.set_value("p1","bestScore","999999");d.set_value("p1","stats",'{"all":{"games":99,"bestScore":999999}}');self.p.write_bytes(d.encoded());r=open_save(self.p)
   self.assertEqual(r.data["profiles"]["p1"]["bestScore"],"999999");self.assertEqual(json.loads(r.data["profiles"]["p1"]["stats"])["all"]["games"],99)
+ def test_preserves_replays_and_future_fields(self):
+  json_file(self.p)
+  o=json.loads(self.p.read_text())
+  replay_value=compact({"items":[{"score":12345,"moves":[1,2,3]}]})
+  future_value="future:value/with spaces"
+  o["data"]["profiles"]["p1"]["replays"]=replay_value
+  o["data"]["profiles"]["p1"]["futureExtension"]=future_value
+  o["sum"]=fnv1a_js(compact(o["data"]))
+  self.p.write_text(compact(o))
+  d=open_save(self.p)
+  self.assertEqual(d.data["profiles"]["p1"]["replays"],replay_value)
+  self.assertEqual(d.data["profiles"]["p1"]["futureExtension"],future_value)
+  d.set_value("p1","replays",compact({"items":[{"score":54321}]}))
+  self.p.write_bytes(d.encoded())
+  reopened=open_save(self.p)
+  self.assertEqual(json.loads(reopened.data["profiles"]["p1"]["replays"])["items"][0]["score"],54321)
+  self.assertEqual(reopened.data["profiles"]["p1"]["futureExtension"],future_value)
  def test_tmb_plain(self):
   tmb_file(self.p);d=open_save(self.p);d.set_value("p1","bestScore","4321");self.p.write_bytes(d.encoded());self.assertEqual(open_save(self.p).data["profiles"]["p1"]["bestScore"],"4321")
  def test_tmb_encrypted(self):
