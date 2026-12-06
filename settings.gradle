@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "TetrisProprio"
-include ':app'
+include ':app', ':save-manager-android'
