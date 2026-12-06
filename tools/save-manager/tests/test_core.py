@@ -1,6 +1,6 @@
 import base64,hashlib,json,os,tempfile,unittest
 from pathlib import Path
-from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired
+from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired,unlock_all_content,GAME_ACHIEVEMENTS,GAME_UNLOCKS
 def fixture():
  st={"list":[{"id":"p1","name":"Thiago","av":2}],"current":"p1","next":2}
  return {"global":{"profiles":compact(st)},"profiles":{"p1":{"bestScore":"1200","stats":compact({"all":{"games":12,"bestScore":1200}}),"achv":compact({"first_win":True}),"history":"[]","themes":"[]"}}}
@@ -60,4 +60,26 @@ class Tests(unittest.TestCase):
   self.assertEqual(reopened.data["profiles"]["p1"]["hacked"],"opaque future field")
   self.p.write_bytes(reopened.encoded())
   self.assertEqual(open_save(self.p).data["profiles"]["p1"]["hacked"],"opaque future field")
-if __name__=="__main__":unittest.main()
+
+ def test_unlock_all_content_preserves_gameplay_data(self):
+  data=fixture()
+  data["profiles"]["p1"]["replays"]=compact({"items":[{"score":123}]})
+  before_stats=data["profiles"]["p1"]["stats"]
+  result=unlock_all_content(data,"p1",timestamp=123456)
+  profile=data["profiles"]["p1"]
+  self.assertEqual(result["achievements"],len(GAME_ACHIEVEMENTS))
+  self.assertEqual(result["unlocks"],len(GAME_UNLOCKS))
+  self.assertEqual(set(json.loads(profile["achv"])),set(GAME_ACHIEVEMENTS))
+  self.assertEqual(set(json.loads(profile["spent"])),set(GAME_UNLOCKS))
+  self.assertEqual(profile["stats"],before_stats)
+  self.assertEqual(json.loads(profile["replays"])["items"][0]["score"],123)
+  validate_data(data)
+ def test_unlock_all_is_idempotent(self):
+  data=fixture()
+  first=unlock_all_content(data,"p1",timestamp=123)
+  second=unlock_all_content(data,"p1",timestamp=456)
+  self.assertEqual(first["achievements"],len(GAME_ACHIEVEMENTS))
+  self.assertEqual(first["unlocks"],len(GAME_UNLOCKS))
+  self.assertEqual(second["achievements"],0)
+  self.assertEqual(second["unlocks"],0)
+\nif __name__=="__main__":unittest.main()
