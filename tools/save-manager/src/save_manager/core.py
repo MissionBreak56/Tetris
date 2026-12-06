@@ -1,7 +1,7 @@
 import base64,copy,hashlib,hmac,json,re,unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-MAX_TEXT=9_000_000;MAX_VALUE=2_500_000
+MAX_TEXT=6_000_000;MAX_TMB_TEXT=9_000_000;MAX_VALUE=2_500_000
 JSON_KEYS={"stats","history","achv","rewards","daily","tut","ctl","themes","replays","custom","tourney","tourneyWins","vibMap","spent","h2h","ghost"}
 STORE_KEYS={"isSound","isMusic","isShowGhost","isVabiration","isTouchControl","index_bg","skin","musicVol","sfxVol","isFx","oppView","startLevel","bestScore","bestScore2Minutes","bestScoreStrategy","bestSprintMs","stats","history","achv","rewards","daily","tut","ctl","themes","zenLevel","vibMap","isPerf","spent","dynTheme","h2h","ghost","ghostRace","updAuto"}
 class SaveError(ValueError):pass
@@ -100,11 +100,12 @@ class SaveDocument:
   o=dict(h);o["body"]=base64.b64encode(body).decode();o["sha256"]=hashlib.sha256(tmb_aad(h)+body).hexdigest();return compact(o).encode()
 def open_save(path,password=None):
  p=Path(path);raw=p.read_bytes()
- if len(raw)>MAX_TEXT:raise SaveError("Arquivo maior que o limite.")
+ if len(raw)>MAX_TMB_TEXT:raise SaveError("Arquivo maior que o limite.")
  try:o=json.loads(raw.decode("utf-8-sig"))
  except Exception as e:raise SaveError("Arquivo não é JSON UTF-8 válido.") from e
  if not isinstance(o,dict):raise SaveError("Formato inválido.")
  if o.get("type")=="tetris-backup" and o.get("app")=="tetris":
+  if len(raw)>MAX_TEXT:raise SaveError("Backup JSON excede o limite aceito pelo jogo.")
   if o.get("v")!=1 or not isinstance(o.get("data"),dict):raise SaveError("Versão ou estrutura JSON não suportada.")
   if o.get("sum")!=fnv1a_js(compact(o["data"])):raise SaveError("Checksum FNV não confere; arquivo alterado ou incompleto.")
   validate_data(o["data"]);return SaveDocument(p,"json",o,copy.deepcopy(o["data"]))
