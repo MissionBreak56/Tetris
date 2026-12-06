@@ -1,6 +1,6 @@
 import base64,hashlib,json,os,tempfile,unittest
 from pathlib import Path
-from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired,unlock_all_content,GAME_ACHIEVEMENTS,GAME_UNLOCKS
+from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired,unlock_all_content,GAME_ACHIEVEMENTS,GAME_UNLOCKS,validate_data
 def fixture():
  st={"list":[{"id":"p1","name":"Thiago","av":2}],"current":"p1","next":2}
  return {"global":{"profiles":compact(st)},"profiles":{"p1":{"bestScore":"1200","stats":compact({"all":{"games":12,"bestScore":1200}}),"achv":compact({"first_win":True}),"history":"[]","themes":"[]"}}}
