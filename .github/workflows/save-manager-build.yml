@@ -1,0 +1,36 @@
+name: Tetris Save Manager - Windows
+on:
+  push:
+    branches: [tools/tetris-save-manager]
+    paths: ['tools/save-manager/**']
+  pull_request:
+    paths: ['tools/save-manager/**']
+  workflow_dispatch:
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tools/save-manager
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/save-manager/requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+      - name: Build executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name TetrisSaveManager --paths src --collect-all cryptography src/main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TetrisSaveManager-Windows-x64
+          path: tools/save-manager/dist/TetrisSaveManager.exe
+          if-no-files-found: error

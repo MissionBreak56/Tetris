@@ -1,0 +1,43 @@
+import base64,hashlib,json,os,tempfile,unittest
+from pathlib import Path
+from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired
+def fixture():
+ st={"list":[{"id":"p1","name":"Thiago","av":2}],"current":"p1","next":2}
+ return {"global":{"profiles":compact(st)},"profiles":{"p1":{"bestScore":"1200","stats":compact({"all":{"games":12,"bestScore":1200}}),"achv":compact({"first_win":True}),"history":"[]","themes":"[]"}}}
+def json_file(p):
+ d=fixture();o={"type":"tetris-backup","v":1,"app":"tetris","engine":"E3","created":1760000000000,"sum":fnv1a_js(compact(d)),"data":d};p.write_text(compact(o))
+def tmb_file(p,encrypted=False,pw="SenhaForte123"):
+ d=fixture();payload=compact({"type":"tetris-backup-data","scope":"all","profile":None,"data":d}).encode()
+ h={"format":"TMB","fv":2,"app":"tetris","appVersion":"1.8.2","engine":"E3","created":1760000000000,"scope":"all","enc":None}
+ if encrypted:
+  from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+  from cryptography.hazmat.primitives import hashes
+  from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+  salt,iv=os.urandom(16),os.urandom(12);it=100000;h["enc"]={"alg":"AES-256-GCM","kdf":"PBKDF2-HMAC-SHA256","iter":it,"salt":base64.b64encode(salt).decode(),"iv":base64.b64encode(iv).decode()}
+  key=PBKDF2HMAC(algorithm=hashes.SHA256(),length=32,salt=salt,iterations=it).derive(pw.encode());body=AESGCM(key).encrypt(iv,payload,tmb_aad(h))
+ else:body=payload
+ o=dict(h);o["body"]=base64.b64encode(body).decode();o["sha256"]=hashlib.sha256(tmb_aad(h)+body).hexdigest();p.write_text(compact(o))
+class Tests(unittest.TestCase):
+ def setUp(self):self.tmp=tempfile.TemporaryDirectory();self.p=Path(self.tmp.name)/"backup.json"
+ def tearDown(self):self.tmp.cleanup()
+ def test_fnv(self):self.assertEqual(fnv1a_js("hello"),"4f9f2cab")
+ def test_json_edit_roundtrip(self):
+  json_file(self.p);d=open_save(self.p);d.set_value("p1","bestScore","999999");d.set_value("p1","stats",'{"all":{"games":99,"bestScore":999999}}');self.p.write_bytes(d.encoded());r=open_save(self.p)
+  self.assertEqual(r.data["profiles"]["p1"]["bestScore"],"999999");self.assertEqual(json.loads(r.data["profiles"]["p1"]["stats"])["all"]["games"],99)
+ def test_tmb_plain(self):
+  tmb_file(self.p);d=open_save(self.p);d.set_value("p1","bestScore","4321");self.p.write_bytes(d.encoded());self.assertEqual(open_save(self.p).data["profiles"]["p1"]["bestScore"],"4321")
+ def test_tmb_encrypted(self):
+  tmb_file(self.p,True)
+  with self.assertRaises(PasswordRequired):open_save(self.p)
+  d=open_save(self.p,"SenhaForte123");d.set_value("p1","bestScore","7777");self.p.write_bytes(d.encoded());self.assertEqual(open_save(self.p,"SenhaForte123").data["profiles"]["p1"]["bestScore"],"7777")
+ def test_bad_password_and_tamper(self):
+  tmb_file(self.p,True)
+  with self.assertRaises(SaveError):open_save(self.p,"errada")
+  o=json.loads(self.p.read_text());o["created"]+=1;self.p.write_text(compact(o))
+  with self.assertRaises(SaveError):open_save(self.p,"SenhaForte123")
+ def test_invalid_json_and_unknown_key(self):
+  json_file(self.p);d=open_save(self.p)
+  with self.assertRaises(SaveError):d.set_value("p1","stats","{broken")
+  o=json.loads(self.p.read_text());o["data"]["profiles"]["p1"]["hacked"]="1";o["sum"]=fnv1a_js(compact(o["data"]));self.p.write_text(compact(o))
+  with self.assertRaises(SaveError):open_save(self.p)
+if __name__=="__main__":unittest.main()
