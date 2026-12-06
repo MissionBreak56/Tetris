@@ -204,7 +204,7 @@ class SaveManagerApp:
    messagebox.showinfo("Adicionar estrelas","Abra um backup e selecione um perfil primeiro.");return
   raw=simpledialog.askstring("Adicionar estrelas","Quantas estrelas deseja adicionar?\n\nInforme um número inteiro positivo.",parent=self.root)
   if raw is None:return
-  value=raw.strip().replace(".","").replace(" ","")
+  value=raw.strip().replace(" ","")
   if not value.isdigit() or int(value)<=0:
    messagebox.showerror("Quantidade inválida","Digite apenas um número inteiro positivo.",parent=self.root);return
   amount=int(value)
