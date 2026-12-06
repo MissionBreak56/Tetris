@@ -139,6 +139,7 @@ public final class MainActivity extends Activity {
             if(req==OPEN_BACKUP)load(bytes,uri);
             else if(req==COMPARE_BACKUP)compare(bytes);
             else if(req==RESTORE_BACKUP)restore(bytes);
+            else if(req==SAVE_BACKUP)exportTo(uri);
         } catch(Exception e){showError(e.getMessage());}
     }
 
