@@ -1,7 +1,7 @@
 name: Tetris Save Manager - Windows
 on:
   push:
-    branches: [tools/tetris-save-manager]
+    branches: [tools/tetris-save-manager, fix/save-manager-preserve-unknown-keys]
     paths: ['tools/save-manager/**']
   pull_request:
     paths: ['tools/save-manager/**']
