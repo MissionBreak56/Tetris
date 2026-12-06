@@ -2,7 +2,7 @@ import json, shutil, tkinter as tk
 from datetime import datetime
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox, simpledialog
-from .core import open_save, PasswordRequired, JSON_KEYS, validate_data, unlock_all_content, add_custom_stars
+from .core import open_save, PasswordRequired, JSON_KEYS, validate_data, unlock_all_content, unlock_selected_content, add_custom_stars, set_progress_metric, GAME_ACHIEVEMENTS, GAME_UNLOCKS
 
 FIELD_INFO = {
  "bestScore":("Recordes","Melhor pontuação","Maior pontuação registrada no perfil."),
@@ -48,7 +48,7 @@ CATEGORIES = ["Todos"] + sorted({v[0] for v in FIELD_INFO.values()}) + ["Outros"
 class SaveManagerApp:
  def __init__(self, root):
   self.root=root; root.title("Tetris Save Manager"); root.geometry("1240x790"); root.minsize(980,650)
-  self.doc=None; self.profile_id=None; self.original={}; self.filter_var=tk.StringVar(); self.category_var=tk.StringVar(value="Todos")
+  self.doc=None; self.profile_id=None; self.original={}; self.undo_stack=[]; self.filter_var=tk.StringVar(); self.category_var=tk.StringVar(value="Todos")
   style=ttk.Style()
   try: style.theme_use("vista")
   except tk.TclError: pass
@@ -56,7 +56,15 @@ class SaveManagerApp:
   style.configure("Title.TLabel",font=("Segoe UI",16,"bold"))
   top=ttk.Frame(root,padding=12); top.pack(fill="x")
   ttk.Label(top,text="TETRIS SAVE MANAGER",style="Title.TLabel").pack(side="left")
-  ttk.Button(top,text="Abrir backup",command=self.open_file).pack(side="right",padx=4)
+  ttk.Button(top,text="Comparar saves",command=self.compare_saves).pack(side="right",padx=3)
+  ttk.Button(top,text="Editar progresso",command=self.edit_progress).pack(side="right",padx=3)
+  ttk.Button(top,text="Desbloqueios seletivos",command=self.selective_unlock).pack(side="right",padx=3)
+  ttk.Button(top,text="Desfazer",command=self.undo).pack(side="right",padx=3)
+  ttk.Button(top,text="Abrir backup",command=self.open_file).pack(side="right",padx=3)
+  ttk.Button(top,text="+10.000 ⭐",command=lambda:self.add_stars(10000)).pack(side="right",padx=2)
+  ttk.Button(top,text="+1.000 ⭐",command=lambda:self.add_stars(1000)).pack(side="right",padx=2)
+  ttk.Button(top,text="+500 ⭐",command=lambda:self.add_stars(500)).pack(side="right",padx=2)
+  ttk.Button(top,text="+100 ⭐",command=lambda:self.add_stars(100)).pack(side="right",padx=2)
   ttk.Button(top,text="Adicionar estrelas",command=self.add_stars).pack(side="right",padx=4)
   ttk.Button(top,text="Liberar tudo do game",command=self.unlock_all).pack(side="right",padx=4)
   self.path=ttk.Label(root,text="Abra um backup .json ou .tmb exportado pelo Tetris.",padding=(14,0)); self.path.pack(anchor="w")
@@ -95,11 +103,29 @@ class SaveManagerApp:
   foot=ttk.Frame(root,padding=12); foot.pack(fill="x")
   self.status=tk.StringVar(value="Offline • dados processados localmente")
   ttk.Label(foot,textvariable=self.status).pack(side="left")
+  ttk.Button(foot,text="Restaurar backup…",command=self.restore_backup).pack(side="right",padx=3)
   ttk.Button(foot,text="Editar campo",command=self.edit).pack(side="right",padx=3)
+  self.root.protocol("WM_DELETE_WINDOW",self.close_app)
   ttk.Button(foot,text="Salvar cópia…",command=self.save_copy).pack(side="right",padx=3)
   ttk.Button(foot,text="Substituir original + backup",command=self.overwrite).pack(side="right",padx=3)
 
+ def checkpoint(self):
+  if self.doc:
+   self.undo_stack.append(json.loads(json.dumps(self.doc.data)))
+   if len(self.undo_stack)>50:self.undo_stack.pop(0)
+
+ def undo(self):
+  if not self.doc or not self.undo_stack:
+   messagebox.showinfo("Desfazer","Não há alterações recentes para desfazer.",parent=self.root);return
+  self.doc.data=self.undo_stack.pop();self.doc.dirty=True;self.populate()
+  self.status.set("Última alteração desfeita • salve para gravar")
+
+ def close_app(self):
+  if self.doc and self.doc.dirty and not messagebox.askyesno("Alterações pendentes","Há alterações não salvas. Deseja sair sem gravá-las?",parent=self.root):return
+  self.root.destroy()
+
  def open_file(self):
+  if self.doc and self.doc.dirty and not messagebox.askyesno("Alterações pendentes","Descartar as alterações não salvas e abrir outro backup?",parent=self.root):return
   path=filedialog.askopenfilename(filetypes=[("Backups Tetris","*.json *.tmb"),("Todos","*.*")])
   if not path:return
   try:
@@ -108,7 +134,7 @@ class SaveManagerApp:
     password=simpledialog.askstring("Backup protegido","Senha do arquivo TMB:",show="*")
     if password is None:return
     document=open_save(path,password)
-   self.doc=document; self.original=json.loads(json.dumps(document.data))
+   self.doc=document; self.original=json.loads(json.dumps(document.data)); self.undo_stack=[]
    self.path.configure(text=str(document.path)); self.populate()
    self.status.set(("TMB protegido" if document.encrypted else document.kind.upper())+" • arquivo validado")
   except Exception as exc: messagebox.showerror("Não foi possível abrir",str(exc))
@@ -192,14 +218,14 @@ class SaveManagerApp:
    if proposed==old_text:win.destroy();return
    if not messagebox.askyesno("Confirmar alteração",f"Aplicar a mudança em {label} ({key}) no perfil {self.profile_id}?",parent=win):return
    try:
-    self.doc.set_value(self.profile_id,key,proposed)
+    self.checkpoint(); self.doc.set_value(self.profile_id,key,proposed)
     self.show_keys();self.status.set("Alterações pendentes • ainda não gravadas");win.destroy()
    except Exception as exc:messagebox.showerror("Valor inválido",str(exc),parent=win)
   ttk.Button(buttons,text="Cancelar",command=win.destroy).pack(side="right",padx=4)
   ttk.Button(buttons,text="Aplicar alteração",command=apply).pack(side="right",padx=4)
 
 
- def add_stars(self):
+ def add_stars(self, preset_amount=None):
   if not self.doc or not self.profile_id:
    messagebox.showinfo("Adicionar estrelas","Abra um backup e selecione um perfil primeiro.");return
   raw=simpledialog.askstring("Adicionar estrelas","Quantas estrelas deseja adicionar?\n\nInforme um número inteiro positivo.",parent=self.root)
@@ -218,7 +244,7 @@ class SaveManagerApp:
    before=max(0,earned-spent_total)
    if not messagebox.askyesno("Confirmar estrelas",
     f"Perfil: {self.profile_id}\nSaldo atual: {before:,} ⭐\nAdicionar: {amount:,} ⭐\nNovo saldo: {before+amount:,} ⭐\n\nConfirmar?",parent=self.root):return
-   result=add_custom_stars(self.doc.data,self.profile_id,amount)
+   self.checkpoint(); result=add_custom_stars(self.doc.data,self.profile_id,amount)
    self.doc.dirty=True;self.show_keys()
    self.status.set("Estrelas adicionadas • salve uma cópia para gravar no arquivo")
    messagebox.showinfo("Estrelas adicionadas",
@@ -245,7 +271,7 @@ class SaveManagerApp:
    "Deseja aplicar esses desbloqueios neste perfil?")
   if not messagebox.askyesno("Prévia • Liberar tudo",summary,parent=self.root):return
   try:
-   result=unlock_all_content(self.doc.data,self.profile_id)
+   self.checkpoint(); result=unlock_all_content(self.doc.data,self.profile_id)
    self.doc.dirty=True;self.show_keys()
    self.status.set("Desbloqueios aplicados • salve uma cópia para gravar no arquivo")
    messagebox.showinfo("Desbloqueios aplicados",
@@ -253,6 +279,132 @@ class SaveManagerApp:
     f"Novos itens: {result['unlocks']} de {result['unlock_total']}\n\n"
     "As alterações estão apenas na memória até você salvar o backup.")
   except Exception as exc:messagebox.showerror("Falha ao desbloquear",str(exc))
+
+ def selective_unlock(self):
+  if not self.doc or not self.profile_id:
+   messagebox.showinfo("Desbloqueios","Abra um backup e selecione um perfil primeiro.");return
+  win=tk.Toplevel(self.root);win.title("Desbloqueios seletivos");win.geometry("850x600");win.transient(self.root);win.grab_set()
+  ttk.Label(win,text="Selecione exatamente o que deseja liberar",font=("Segoe UI",13,"bold"),padding=12).pack(anchor="w")
+  panes=ttk.Panedwindow(win,orient="horizontal");panes.pack(fill="both",expand=True,padx=12,pady=8)
+  left=ttk.LabelFrame(panes,text="Conquistas",padding=8);right=ttk.LabelFrame(panes,text="Temas e skins",padding=8)
+  panes.add(left,weight=1);panes.add(right,weight=1)
+  ach=tk.Listbox(left,selectmode="extended",exportselection=False);cos=tk.Listbox(right,selectmode="extended",exportselection=False)
+  for item in GAME_ACHIEVEMENTS:ach.insert("end",item)
+  for item in GAME_UNLOCKS:cos.insert("end",item)
+  ach.pack(fill="both",expand=True);cos.pack(fill="both",expand=True)
+  for i in range(ach.size()):ach.selection_set(i)
+  for i in range(cos.size()):cos.selection_set(i)
+  controls=ttk.Frame(win,padding=10);controls.pack(fill="x")
+  ttk.Label(controls,text="As seleções começam marcadas. Use Ctrl ou Shift para escolher itens individuais.",wraplength=560).pack(side="left")
+  def apply():
+   a=[ach.get(i) for i in ach.curselection()];u=[cos.get(i) for i in cos.curselection()]
+   if not a and not u:
+    messagebox.showwarning("Nada selecionado","Selecione ao menos uma conquista, tema ou skin.",parent=win);return
+   if not messagebox.askyesno("Confirmar desbloqueios",f"Conquistas selecionadas: {len(a)}\\nTemas/skins selecionados: {len(u)}\\n\\nAplicar ao perfil {self.profile_id}?",parent=win):return
+   try:
+    self.checkpoint();result=unlock_selected_content(self.doc.data,self.profile_id,a,u)
+    self.doc.dirty=True;self.show_keys();self.status.set("Desbloqueios seletivos pendentes • salve para gravar")
+    messagebox.showinfo("Concluído",f"Novas conquistas: {result['achievements']}\\nNovos itens: {result['unlocks']}",parent=win);win.destroy()
+   except Exception as exc:messagebox.showerror("Falha",str(exc),parent=win)
+  ttk.Button(controls,text="Cancelar",command=win.destroy).pack(side="right",padx=4)
+  ttk.Button(controls,text="Aplicar seleção",command=apply).pack(side="right",padx=4)
+
+ def edit_progress(self):
+  if not self.doc or not self.profile_id:
+   messagebox.showinfo("Progresso","Abra um backup e selecione um perfil primeiro.");return
+  try:stats=json.loads(self.doc.data["profiles"][self.profile_id].get("stats","{}"))
+  except Exception as exc:messagebox.showerror("Progresso","Estatísticas inválidas: "+str(exc));return
+  metrics=[]
+  def walk(node,path=()):
+   if isinstance(node,dict):
+    for key,value in node.items():walk(value,path+(str(key),))
+   elif isinstance(node,list):
+    for index,value in enumerate(node):walk(value,path+(str(index),))
+   elif isinstance(node,(int,float)) and not isinstance(node,bool):
+    metrics.append((path,node))
+  walk(stats)
+  if not metrics:
+   messagebox.showinfo("Progresso","Este save não contém métricas numéricas existentes em stats.");return
+  win=tk.Toplevel(self.root);win.title("Editor de progresso");win.geometry("760x520");win.transient(self.root);win.grab_set()
+  ttk.Label(win,text="Editar métricas que já existem no save",font=("Segoe UI",12,"bold"),padding=12).pack(anchor="w")
+  ttk.Label(win,text="O editor não cria campos novos nem altera o histórico. Isso reduz o risco de corromper a estrutura do jogo.",padding=(12,4),wraplength=700).pack(anchor="w")
+  body=ttk.Frame(win,padding=12);body.pack(fill="both",expand=True)
+  listing=tk.Listbox(body,exportselection=False);listing.pack(side="left",fill="both",expand=True)
+  for path,value in metrics:listing.insert("end",f"{'.'.join(path)}   =   {value}")
+  pane=ttk.Frame(body,padding=10);pane.pack(side="right",fill="y")
+  ttk.Label(pane,text="Novo valor").pack(anchor="w")
+  entry=ttk.Entry(pane,width=24);entry.pack(anchor="w",pady=5)
+  current=tk.StringVar(value="Selecione uma métrica.")
+  ttk.Label(pane,textvariable=current,wraplength=220).pack(anchor="w",pady=5)
+  def selected(_=None):
+   sel=listing.curselection()
+   if sel:
+    path,value=metrics[sel[0]];entry.delete(0,"end");entry.insert(0,str(value));current.set("Campo: "+ ".".join(path)+"\\nAtual: "+str(value))
+  listing.bind("<<ListboxSelect>>",selected)
+  def apply():
+   sel=listing.curselection()
+   if not sel:messagebox.showinfo("Progresso","Selecione uma métrica.",parent=win);return
+   raw=entry.get().strip()
+   try:value=float(raw) if "." in raw else int(raw)
+   except ValueError:messagebox.showerror("Valor inválido","Digite um número.",parent=win);return
+   if isinstance(value,float) and value.is_integer():value=int(value)
+   if not messagebox.askyesno("Confirmar",f"Alterar {'.'.join(metrics[sel[0]][0])} para {value}?",parent=win):return
+   try:
+    self.checkpoint();set_progress_metric(self.doc.data,self.profile_id,metrics[sel[0]][0],value)
+    self.doc.dirty=True;self.populate();self.status.set("Progresso alterado • salve para gravar");win.destroy()
+   except Exception as exc:messagebox.showerror("Falha ao alterar progresso",str(exc),parent=win)
+  buttons=ttk.Frame(win,padding=10);buttons.pack(fill="x")
+  ttk.Button(buttons,text="Cancelar",command=win.destroy).pack(side="right",padx=4)
+  ttk.Button(buttons,text="Aplicar",command=apply).pack(side="right",padx=4)
+
+ def compare_saves(self):
+  if not self.doc:
+   messagebox.showinfo("Comparar saves","Abra o primeiro backup antes de comparar.");return
+  path=filedialog.askopenfilename(title="Selecione o segundo backup",filetypes=[("Backups Tetris","*.json *.tmb"),("Todos","*.*")])
+  if not path:return
+  try:
+   try:other=open_save(path)
+   except PasswordRequired:
+    password=simpledialog.askstring("Backup protegido","Senha do segundo arquivo TMB:",show="*")
+    if password is None:return
+    other=open_save(path,password)
+   rows=[]
+   ids=sorted(set(self.doc.data["profiles"])|set(other.data["profiles"]))
+   for pid in ids:
+    left=self.doc.data["profiles"].get(pid);right=other.data["profiles"].get(pid)
+    if left is None or right is None:
+     rows.append((pid,"Perfil", "Ausente" if left is None else "Presente","Presente" if right is not None else "Ausente"));continue
+    for key in sorted(set(left)|set(right)):
+     a=left.get(key,"<ausente>");b=right.get(key,"<ausente>")
+     if a!=b:rows.append((pid,key,str(a)[:500],str(b)[:500]))
+   win=tk.Toplevel(self.root);win.title("Comparação de saves");win.geometry("1100x650");win.transient(self.root)
+   ttk.Label(win,text=f"Diferenças encontradas: {len(rows)}",font=("Segoe UI",12,"bold"),padding=10).pack(anchor="w")
+   tree=ttk.Treeview(win,columns=("profile","field","first","second"),show="headings")
+   for col,title,width in [("profile","Perfil",80),("field","Campo",160),("first","Save aberto",400),("second","Segundo save",400)]:
+    tree.heading(col,text=title);tree.column(col,width=width)
+   tree.pack(fill="both",expand=True,padx=10,pady=8)
+   for row in rows:tree.insert("","end",values=row)
+   if not rows:tree.insert("","end",values=("-","Nenhuma diferença","Os dados são iguais",""))
+  except Exception as exc:messagebox.showerror("Comparação falhou",str(exc),parent=self.root)
+
+ def restore_backup(self):
+  if not self.doc:
+   messagebox.showinfo("Restaurar backup","Abra o save original primeiro.");return
+  path=filedialog.askopenfilename(title="Escolha um backup anterior",filetypes=[("Backups Tetris","*.json *.tmb *.bak"),("Todos","*.*")])
+  if not path:return
+  try:
+   try:restored=open_save(path)
+   except PasswordRequired:
+    password=simpledialog.askstring("Backup protegido","Senha do backup TMB:",show="*")
+    if password is None:return
+    restored=open_save(path,password)
+   if not messagebox.askyesno("Confirmar restauração",f"Carregar os dados de {Path(path).name} como versão atual?\\n\\nO arquivo original não será sobrescrito até você usar 'Substituir original + backup'.",parent=self.root):return
+   target=self.doc.path
+   self.checkpoint()
+   self.original=json.loads(json.dumps(self.doc.data))
+   restored.path=target;self.doc=restored;self.doc.dirty=True
+   self.profile_id=None;self.populate();self.status.set("Versão de backup carregada • salve para restaurar o original")
+  except Exception as exc:messagebox.showerror("Restauração falhou",str(exc),parent=self.root)
 
  def write(self,path,backup=False):
   content=self.doc.encoded(); target=Path(path)
