@@ -21,16 +21,21 @@ const SaveEditor = {
     try { return localStorage.getItem(Profile.prefixFor(Profile.state.current) + key); }
     catch (e) { return null; }
   },
+  isJsonKey(key, raw) {
+    if (Backup.JSON_KEYS.includes(key)) return true;
+    const value = raw == null ? this.currentRaw(key) : raw;
+    return typeof value === 'string' && /^[\\s]*[\\[{]/.test(value);
+  },
   displayValue(key, raw) {
     if (raw == null) return '';
-    if (Backup.JSON_KEYS.includes(key)) {
+    if (this.isJsonKey(key, raw)) {
       try { return JSON.stringify(JSON.parse(raw), null, 2); } catch (e) { return raw; }
     }
     return raw;
   },
   validateValue(key, value) {
     if (typeof value !== 'string' || value.length > Backup.MAX_VALUE) return 'Valor grande ou inválido';
-    if (Backup.JSON_KEYS.includes(key)) {
+    if (this.isJsonKey(key, value)) {
       try { JSON.parse(value); } catch (e) { return 'Este campo exige JSON válido'; }
     } else if (!/^[\\w.\\-]{0,40}$/.test(value)) {
       return 'Este campo aceita somente letras, números, ponto, hífen e sublinhado (até 40 caracteres)';
@@ -68,7 +73,7 @@ function openSaveEditor() {
     const load = () => {
       const key = select.value, raw = SaveEditor.currentRaw(key);
       area.value = SaveEditor.displayValue(key, raw);
-      info.textContent = (Backup.JSON_KEYS.includes(key) ? 'Formato: JSON. Edite a estrutura sem remover campos obrigatórios.' : 'Formato: valor simples. Campo vazio remove esta chave do perfil.') +
+      info.textContent = (SaveEditor.isJsonKey(key, raw) ? 'Formato: JSON. Edite a estrutura sem remover campos obrigatórios.' : 'Formato: valor simples. Campo vazio remove esta chave do perfil.') +
         (raw == null ? ' Este campo ainda não possui valor salvo.' : ' Tamanho atual: ' + raw.length + ' caracteres.');
       out.textContent = '';
       out.className = 'errs';
@@ -82,7 +87,7 @@ function openSaveEditor() {
       const key = select.value, value = area.value;
       const error = SaveEditor.validateValue(key, value);
       if (error) { out.textContent = error; out.className = 'errs'; return; }
-      if (value !== '' && Backup.JSON_KEYS.includes(key)) {
+      if (value !== '' && SaveEditor.isJsonKey(key, value)) {
         try { JSON.parse(value); } catch (e) { out.textContent = 'JSON inválido'; return; }
       }
       out.textContent = 'Conteúdo válido. Nenhum dado foi alterado ainda.';
