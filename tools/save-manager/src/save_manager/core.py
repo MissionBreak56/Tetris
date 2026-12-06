@@ -49,13 +49,12 @@ def validate_data(d):
  for pid,o in ps.items():
   if not isinstance(o,dict):bad("Dados de perfil inválidos.")
   for k,v in o.items():
-   if k not in STORE_KEYS:bad("Chave desconhecida: "+k)
    if not isinstance(v,str) or len(v)>MAX_VALUE:bad("Valor inválido em "+k)
    total+=len(v)
    if k in JSON_KEYS:
     try:json.loads(v)
     except Exception:bad("Dados corrompidos em "+k)
-   elif not re.fullmatch(r"[A-Za-z0-9_.-]{0,40}",v):bad("Valor simples inválido em "+k)
+   elif k in STORE_KEYS and not re.fullmatch(r"[A-Za-z0-9_.-]{0,40}",v):bad("Valor simples inválido em "+k)
  if total>MAX_TEXT:bad("Conteúdo grande demais.")
  cur=state.get("current") if state.get("current") in ids else clean[0]["id"];summary=[]
  for p in clean:
@@ -75,11 +74,11 @@ class SaveDocument:
  def profile_rows(self):return validate_data(self.data)["profiles"]
  def set_value(self,pid,k,v):
   if pid not in self.data["profiles"]:raise SaveError("Perfil não encontrado.")
-  if k not in STORE_KEYS:raise SaveError("Chave não permitida.")
+  if k not in STORE_KEYS and k not in self.data["profiles"][pid]:raise SaveError("Campo não encontrado no backup.")
   if k in JSON_KEYS:
    try:v=compact(json.loads(v))
    except Exception as e:raise SaveError("JSON inválido: "+str(e))
-  elif not re.fullmatch(r"[A-Za-z0-9_.-]{0,40}",v):raise SaveError("Campo simples aceita letras, números, ponto, hífen ou sublinhado; máximo 40 caracteres.")
+  elif k in STORE_KEYS and not re.fullmatch(r"[A-Za-z0-9_.-]{0,40}",v):raise SaveError("Campo simples aceita letras, números, ponto, hífen ou sublinhado; máximo 40 caracteres.")
   if len(v)>MAX_VALUE:raise SaveError("Valor excede o limite do jogo.")
   self.data["profiles"][pid][k]=v;validate_data(self.data);self.dirty=True
  def encoded(self):
