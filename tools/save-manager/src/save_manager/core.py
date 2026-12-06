@@ -201,34 +201,76 @@ def add_custom_stars(data, profile_id, amount, timestamp=None):
  validate_data(data)
  return {"added": amount, "balance_before": current_balance, "balance_after": max(0, earned + amount - spent_total)}
 
-def unlock_all_content(data, profile_id, timestamp=None):
- """Marca como liberados cosméticos pagos e conquistas sem inventar estatísticas de partidas."""
+def unlock_selected_content(data, profile_id, achievement_ids=(), unlock_ids=(), timestamp=None):
+ """Aplica desbloqueios escolhidos, sem alterar estatísticas de partidas."""
  import time
  if profile_id not in data.get("profiles", {}):
   raise SaveError("Perfil não encontrado.")
+ achievements_selected = set(achievement_ids)
+ unlocks_selected = set(unlock_ids)
+ if not achievements_selected.issubset(set(GAME_ACHIEVEMENTS)):
+  raise SaveError("A seleção contém conquistas desconhecidas.")
+ if not unlocks_selected.issubset(set(GAME_UNLOCKS)):
+  raise SaveError("A seleção contém itens desconhecidos.")
  profile = data["profiles"][profile_id]
  stamp = int(timestamp if timestamp is not None else time.time() * 1000)
  def load(key):
   raw = profile.get(key, "{}")
   try:
    value = json.loads(raw)
-   return value if isinstance(value, dict) else {}
   except Exception as exc:
    raise SaveError("Não foi possível preparar " + key + ": JSON inválido.") from exc
+  if not isinstance(value, dict):
+   raise SaveError("Estrutura inválida em " + key + ".")
+  return value
  achievements = load("achv")
- new_achievements = [key for key in GAME_ACHIEVEMENTS if not achievements.get(key)]
- for key in GAME_ACHIEVEMENTS:
+ new_achievements = [key for key in achievements_selected if not achievements.get(key)]
+ for key in achievements_selected:
   achievements.setdefault(key, stamp)
  rewards = load("rewards")
  for key, (rid, amount) in GAME_REWARD_IDS.items():
-  rewards.setdefault(rid, {"n": amount, "t": stamp})
+  if key in achievements_selected:
+   rewards.setdefault(rid, {"n": amount, "t": stamp})
  spent = load("spent")
- new_unlocks = [key for key in GAME_UNLOCKS if key not in spent]
- for key in GAME_UNLOCKS:
+ new_unlocks = [key for key in unlocks_selected if key not in spent]
+ for key in unlocks_selected:
   spent.setdefault(key, stamp)
  profile["achv"] = compact(achievements)
  profile["rewards"] = compact(rewards)
  profile["spent"] = compact(spent)
  validate_data(data)
  return {"achievements": len(new_achievements), "unlocks": len(new_unlocks),
-         "achievement_total": len(GAME_ACHIEVEMENTS), "unlock_total": len(GAME_UNLOCKS)}
+         "achievement_total": len(achievements_selected), "unlock_total": len(unlocks_selected)}
+
+def unlock_all_content(data, profile_id, timestamp=None):
+ """Atalho compatível para liberar todas as conquistas e cosméticos conhecidos."""
+ return unlock_selected_content(data, profile_id, GAME_ACHIEVEMENTS, GAME_UNLOCKS, timestamp)
+
+def set_progress_metric(data, profile_id, path, value):
+ """Altera somente uma métrica numérica já existente em stats, preservando a estrutura."""
+ if profile_id not in data.get("profiles", {}):
+  raise SaveError("Perfil não encontrado.")
+ if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > 9007199254740991:
+  raise SaveError("Informe um número não negativo dentro do limite seguro.")
+ if not isinstance(path, (list, tuple)) or not path or any(not isinstance(part, str) for part in path):
+  raise SaveError("Caminho de progresso inválido.")
+ profile = data["profiles"][profile_id]
+ try:
+  stats = json.loads(profile.get("stats", "{}"))
+ except Exception as exc:
+  raise SaveError("Estatísticas inválidas.") from exc
+ node = stats
+ for part in path[:-1]:
+  if not isinstance(node, dict) or part not in node:
+   raise SaveError("A métrica não existe no save; novos campos não serão inventados.")
+  node = node[part]
+ key = path[-1]
+ if not isinstance(node, dict) or key not in node:
+  raise SaveError("A métrica não existe no save; novos campos não serão inventados.")
+ old = node[key]
+ if isinstance(old, bool) or not isinstance(old, (int, float)):
+  raise SaveError("A métrica selecionada não é numérica.")
+ node[key] = value
+ profile["stats"] = compact(stats)
+ validate_data(data)
+ return {"before": old, "after": value}
