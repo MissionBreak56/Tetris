@@ -55,6 +55,9 @@ class Tests(unittest.TestCase):
  def test_invalid_json_and_unknown_key(self):
   json_file(self.p);d=open_save(self.p)
   with self.assertRaises(SaveError):d.set_value("p1","stats","{broken")
-  o=json.loads(self.p.read_text());o["data"]["profiles"]["p1"]["hacked"]="1";o["sum"]=fnv1a_js(compact(o["data"]));self.p.write_text(compact(o))
-  with self.assertRaises(SaveError):open_save(self.p)
+  o=json.loads(self.p.read_text());o["data"]["profiles"]["p1"]["hacked"]="opaque future field";o["sum"]=fnv1a_js(compact(o["data"]));self.p.write_text(compact(o))
+  reopened=open_save(self.p)
+  self.assertEqual(reopened.data["profiles"]["p1"]["hacked"],"opaque future field")
+  self.p.write_bytes(reopened.encoded())
+  self.assertEqual(open_save(self.p).data["profiles"]["p1"]["hacked"],"opaque future field")
 if __name__=="__main__":unittest.main()
