@@ -135,3 +135,55 @@ def open_save(path,password=None):
  d=payload["data"];validate_data(d)
  if o["scope"]=="profile" and len(d["profiles"])!=1:raise SaveError("Backup de perfil deve conter um perfil.")
  return SaveDocument(p,"tmb",o,copy.deepcopy(d),e is not None,password)
+
+
+# Conteúdo desbloqueável confirmado no código do jogo (rewards.js, themes.js, skins.js e achv.js).
+GAME_ACHIEVEMENTS = (
+ "first_game","games_10","games_50","time_1h","first_tetris","tetris_5","tetris_25",
+ "first_tspin","tspin_5","tspin_25","lines_100","lines_500","lines_1000","lines_2000",
+ "lines_5000","level_5","level_10","level_20","combo_4","combo_5","combo_8","perfect",
+ "score_10k","score_100k","sprint","daily_1","daily_7","versus_win","tourney_win","online_win"
+)
+GAME_REWARD_IDS = {
+ "games_10":("m_games_10",1),"games_50":("m_games_50",2),"time_1h":("m_time_1h",2),
+ "tetris_5":("m_tetris_5",1),"tetris_25":("m_tetris_25",2),"tspin_5":("m_tspin_5",1),
+ "tspin_25":("m_tspin_25",2),"lines_100":("m_lines_100",1),"lines_500":("m_lines_500",2),
+ "lines_2000":("m_lines_2000",3),"level_10":("m_level_10",2),"combo_5":("m_combo_5",1),
+ "perfect":("m_perfect_1",3),"sprint":("m_sprint_1",2),"daily_1":("m_daily_1",1),"daily_7":("m_daily_7",3)
+}
+GAME_UNLOCKS = tuple(
+ [f"theme:{i}" for i in range(4,12)] +
+ ["skin:glass","skin:pixel","skin:outline","skin:candy","skin:metal"]
+)
+
+def unlock_all_content(data, profile_id, timestamp=None):
+ """Marca como liberados cosméticos pagos e conquistas sem inventar estatísticas de partidas."""
+ import time
+ if profile_id not in data.get("profiles", {}):
+  raise SaveError("Perfil não encontrado.")
+ profile = data["profiles"][profile_id]
+ stamp = int(timestamp if timestamp is not None else time.time() * 1000)
+ def load(key):
+  raw = profile.get(key, "{}")
+  try:
+   value = json.loads(raw)
+   return value if isinstance(value, dict) else {}
+  except Exception as exc:
+   raise SaveError("Não foi possível preparar " + key + ": JSON inválido.") from exc
+ achievements = load("achv")
+ new_achievements = [key for key in GAME_ACHIEVEMENTS if not achievements.get(key)]
+ for key in GAME_ACHIEVEMENTS:
+  achievements.setdefault(key, stamp)
+ rewards = load("rewards")
+ for key, (rid, amount) in GAME_REWARD_IDS.items():
+  rewards.setdefault(rid, {"n": amount, "t": stamp})
+ spent = load("spent")
+ new_unlocks = [key for key in GAME_UNLOCKS if key not in spent]
+ for key in GAME_UNLOCKS:
+  spent.setdefault(key, stamp)
+ profile["achv"] = compact(achievements)
+ profile["rewards"] = compact(rewards)
+ profile["spent"] = compact(spent)
+ validate_data(data)
+ return {"achievements": len(new_achievements), "unlocks": len(new_unlocks),
+         "achievement_total": len(GAME_ACHIEVEMENTS), "unlock_total": len(GAME_UNLOCKS)}
