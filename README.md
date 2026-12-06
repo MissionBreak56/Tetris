@@ -34,3 +34,29 @@ O CI roda os testes em todo push/PR e só compila o APK se passarem.
 
 ## Primeiro acesso
 Ao abrir o app pela primeira vez é obrigatório escolher um **nome de perfil** (diferente do padrão "Jogador 1") e um **avatar**. Quem já tinha o nome padrão vê o aviso "Você deve mudar seu nome"; os dados continuam no mesmo perfil.
+
+## Tetris Save Manager para Android
+
+O módulo independente `save-manager-android` gera um segundo aplicativo Android, separado do jogo Tetris. Ele usa a identidade visual de blocos do Tetris e abre backups exportados pelo próprio jogo através do seletor de documentos do Android.
+
+Recursos:
+- Leitura e exportação de backups JSON v1 e TMB v2.
+- Suporte a backups TMB protegidos por senha (PBKDF2-HMAC-SHA256 + AES-256-GCM).
+- Seleção de perfil, resumo de partidas e conquistas.
+- Adição de estrelas em quantidade livre e atalhos.
+- Desbloqueio total ou seletivo de conquistas, temas e skins.
+- Edição de métricas numéricas já existentes em `stats`.
+- Desfazer até 50 alterações, comparar backups e carregar uma versão anterior.
+- Exportação como novo arquivo; o original nunca é sobrescrito automaticamente.
+
+Como usar:
+1. No jogo Tetris, exporte um backup em Configurações → Backup e restauração.
+2. Abra o Tetris Save Manager e selecione o arquivo JSON ou TMB.
+3. Edite o perfil e os dados desejados.
+4. Exporte uma cópia e importe-a no jogo.
+
+Build:
+- `gradle :save-manager-android:assembleDebug`
+- APK: `save-manager-android/build/outputs/apk/debug/save-manager-android-debug.apk`
+
+O aplicativo não pede permissões de armazenamento amplo, não exige root e não acessa dados privados do jogo. O usuário escolhe explicitamente os arquivos usando o Storage Access Framework.
