@@ -228,12 +228,15 @@ class SaveManagerApp:
  def add_stars(self, preset_amount=None):
   if not self.doc or not self.profile_id:
    messagebox.showinfo("Adicionar estrelas","Abra um backup e selecione um perfil primeiro.");return
-  raw=simpledialog.askstring("Adicionar estrelas","Quantas estrelas deseja adicionar?\n\nInforme um número inteiro positivo.",parent=self.root)
-  if raw is None:return
-  value=raw.strip().replace(" ","")
-  if not value.isdigit() or int(value)<=0:
-   messagebox.showerror("Quantidade inválida","Digite apenas um número inteiro positivo.",parent=self.root);return
-  amount=int(value)
+  if preset_amount is None:
+   raw=simpledialog.askstring("Adicionar estrelas","Quantas estrelas deseja adicionar?\n\nInforme um número inteiro positivo.",parent=self.root)
+   if raw is None:return
+   value=raw.strip().replace(" ","")
+   if not value.isdigit() or int(value)<=0:
+    messagebox.showerror("Quantidade inválida","Digite apenas um número inteiro positivo.",parent=self.root);return
+   amount=int(value)
+  else:
+   amount=int(preset_amount)
   try:
    profile=self.doc.data["profiles"][self.profile_id]
    rewards=json.loads(profile.get("rewards","{}"))
