@@ -35,6 +35,7 @@ const SaveEditor = {
   },
   validateValue(key, value) {
     if (typeof value !== 'string' || value.length > Backup.MAX_VALUE) return 'Valor grande ou inválido';
+    if (value === '') return null;
     if (this.isJsonKey(key, value)) {
       try { JSON.parse(value); } catch (e) { return 'Este campo exige JSON válido'; }
     } else if (!/^[A-Za-z0-9_.-]{0,40}$/.test(value)) {
