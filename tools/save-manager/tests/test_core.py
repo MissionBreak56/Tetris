@@ -1,6 +1,6 @@
 import base64,hashlib,json,os,tempfile,unittest
 from pathlib import Path
-from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired,unlock_all_content,add_custom_stars,GAME_ACHIEVEMENTS,GAME_UNLOCKS,validate_data
+from save_manager.core import open_save,fnv1a_js,compact,tmb_aad,SaveError,PasswordRequired,unlock_all_content,unlock_selected_content,set_progress_metric,add_custom_stars,GAME_ACHIEVEMENTS,GAME_UNLOCKS,validate_data
 def fixture():
  st={"list":[{"id":"p1","name":"Thiago","av":2}],"current":"p1","next":2}
  return {"global":{"profiles":compact(st)},"profiles":{"p1":{"bestScore":"1200","stats":compact({"all":{"games":12,"bestScore":1200}}),"achv":compact({"first_win":True}),"history":"[]","themes":"[]"}}}
@@ -102,5 +102,32 @@ class Tests(unittest.TestCase):
   self.assertEqual(first["unlocks"],len(GAME_UNLOCKS))
   self.assertEqual(second["achievements"],0)
   self.assertEqual(second["unlocks"],0)
+
+
+ def test_selective_unlock_only_changes_selected_items(self):
+  data=fixture()
+  result=unlock_selected_content(data,"p1",["games_10","first_game"],["theme:4","skin:glass"],timestamp=123)
+  profile=data["profiles"]["p1"]
+  self.assertEqual(result,{"achievements":2,"unlocks":2,"achievement_total":2,"unlock_total":2})
+  self.assertEqual(set(json.loads(profile["achv"])),{"first_win","games_10","first_game"})
+  self.assertEqual(set(json.loads(profile["spent"])),{"theme:4","skin:glass"})
+  self.assertEqual(json.loads(profile["rewards"])["m_games_10"],{"n":1,"t":123})
+  self.assertNotIn("m_games_50",json.loads(profile["rewards"]))
+  with self.assertRaises(SaveError):
+   unlock_selected_content(data,"p1",["unknown-achievement"],[])
+
+ def test_progress_metric_updates_existing_nested_values_only(self):
+  data=fixture()
+  data["profiles"]["p1"]["stats"]=compact({"all":{"games":12,"bestScore":1200},"modes":[{"lines":50}]})
+  result=set_progress_metric(data,"p1",["all","games"],99)
+  self.assertEqual(result,{"before":12,"after":99})
+  set_progress_metric(data,"p1",["modes","0","lines"],80)
+  stats=json.loads(data["profiles"]["p1"]["stats"])
+  self.assertEqual(stats["all"]["games"],99)
+  self.assertEqual(stats["modes"][0]["lines"],80)
+  with self.assertRaises(SaveError):
+   set_progress_metric(data,"p1",["all","newMetric"],1)
+  with self.assertRaises(SaveError):
+   set_progress_metric(data,"p1",["all","games"],-1)
 
 if __name__=="__main__":unittest.main()
