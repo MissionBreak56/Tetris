@@ -135,11 +135,11 @@ public final class MainActivity extends Activity {
         super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri uri=data.getData();
         try {
+            if(req==SAVE_BACKUP){exportTo(uri);return;}
             byte[] bytes=read(uri);
             if(req==OPEN_BACKUP)load(bytes,uri);
             else if(req==COMPARE_BACKUP)compare(bytes);
             else if(req==RESTORE_BACKUP)restore(bytes);
-            else if(req==SAVE_BACKUP)exportTo(uri);
         } catch(Exception e){showError(e.getMessage());}
     }
 
@@ -294,7 +294,7 @@ public final class MainActivity extends Activity {
             Iterator<String> keys=left.keys();while(keys.hasNext()){String k=keys.next();if(!left.optString(k).equals(right.optString(k)))differences.add(id+" / "+k);}
         }
         ids=b.keys();while(ids.hasNext()){String id=ids.next();if(!a.has(id))differences.add(id+": perfil novo no segundo save");}
-        String msg=differences.isEmpty()?"Os backups não apresentam diferenças nos perfis.":String.join("\n",differences.subList(0,Math.min(80,differences.size())))+(differences.size()>80?"\n… e mais "+(differences.size()-80)+" diferenças.":"");
+        StringBuilder diffText=new StringBuilder();for(int i=0;i<Math.min(80,differences.size());i++){if(diffText.length()>0)diffText.append("\n");diffText.append(differences.get(i));}String msg=differences.isEmpty()?"Os backups não apresentam diferenças nos perfis.":diffText.toString()+(differences.size()>80?"\n… e mais "+(differences.size()-80)+" diferenças.":"");
         new AlertDialog.Builder(this).setTitle("Comparação: "+differences.size()+" diferenças").setMessage(msg).setPositiveButton("OK",null).show();
     }
 
@@ -319,7 +319,7 @@ public final class MainActivity extends Activity {
     private LinearLayout row(LinearLayout parent){LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(7);parent.addView(r,lp);return r;}
     private void button(LinearLayout parent,String title,int color,Runnable action) {
         TextView b=label(title,12,color==teal?bg:text,true);b.setGravity(Gravity.CENTER);b.setPadding(dp(10),dp(13),dp(10),dp(13));b.setBackground(round(color,dp(9)));b.setOnClickListener(v->action.run());
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.rightMargin=dp(5);lp.bottomMargin=dp(3);parent.addView(b,lp);
+        LinearLayout.LayoutParams lp=parent.getOrientation()==LinearLayout.HORIZONTAL?new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-1,-2);lp.rightMargin=dp(5);lp.bottomMargin=dp(3);parent.addView(b,lp);
     }
     private TextView label(String value,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);return d;}
