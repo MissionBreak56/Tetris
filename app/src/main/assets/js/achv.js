@@ -40,16 +40,30 @@ const Achv = {
     const un = this.load();
     return this.defs.map((d) => ({ id: d.id, name: d.name, desc: d.desc, goal: d.goal, value: Math.min(d.goal, Math.max(0, num(d.val(stats)))), at: un[d.id] || 0, reward: d.reward || 0, fmt: d.fmt }));
   },
+  lastRevoked: [],
+  /** Conquistas marcadas como desbloqueadas cuja meta NÃO é atingida pelas estatísticas atuais (dado importado/antigo/alterado) voltam para "em andamento".
+      A data original fica guardada em 'achvLost' (se a meta voltar a ser atingida, a data original é restaurada) e as estrelas já concedidas não são tocadas.
+      Só age com estatísticas confiáveis (sem estatísticas = não mexe em nada). Devolve os ids revogados. */
+  reconcile(stats) {
+    if (!stats || !stats.all || !stats.modes || num(stats.all.games) <= 0) return [];
+    const un = this.load(), lost = Store.getJSON('achvLost', {}), out = [];
+    this.defs.forEach((d) => { if (un[d.id] && num(d.val(stats)) < d.goal) { lost[d.id] = un[d.id]; delete un[d.id]; out.push(d.id); } });
+    if (out.length) { Store.setJSON('achv', un); Store.setJSON('achvLost', lost); this.notice = Array.from(new Set((this.notice || []).concat(out))); }
+    return out;
+  },
+  notice: [],
   /** Desbloqueia o que atingiu a meta e ainda não estava salvo e concede as estrelas (uma vez por rid; também acerta recompensas pendentes de conquistas já desbloqueadas).
-      Devolve só os recém-desbloqueados, com `reward` = estrelas concedidas agora (0 se já tinham sido resgatadas antes). */
+      Antes disso revê as marcadas por engano (reconcile). Devolve só os recém-desbloqueados, com `reward` = estrelas concedidas agora (0 se já tinham sido resgatadas antes). */
   check(stats) {
-    const un = this.load(); const fresh = []; let changed = false;
+    this.lastRevoked = this.reconcile(stats);
+    const un = this.load(), lost = Store.getJSON('achvLost', {}); const fresh = []; let changed = false, lostChanged = false;
     this.defs.forEach((d) => {
       const rid = d.rid || 'a:' + d.id;
-      if (!un[d.id] && num(d.val(stats)) >= d.goal) { un[d.id] = Date.now(); changed = true; fresh.push({ id: d.id, name: d.name, reward: d.reward && Rewards.grant(rid, d.reward) ? d.reward : 0 }); }
+      if (!un[d.id] && num(d.val(stats)) >= d.goal) { un[d.id] = lost[d.id] || Date.now(); if (lost[d.id]) { delete lost[d.id]; lostChanged = true; } changed = true; fresh.push({ id: d.id, name: d.name, reward: d.reward && Rewards.grant(rid, d.reward) ? d.reward : 0 }); }
       else if (un[d.id] && d.reward) Rewards.grant(rid, d.reward);
     });
     if (changed) Store.setJSON('achv', un);
+    if (lostChanged) Store.setJSON('achvLost', lost);
     return fresh;
   },
 };
@@ -59,6 +73,7 @@ function openAchievements() {
     const list = Achv.progress(st), done = list.filter((a) => a.at), todo = list.filter((a) => !a.at);
     b.appendChild(kv('Desbloqueadas', done.length + ' / ' + list.length));
     b.appendChild(kv('Estrelas ⭐', Rewards.balance() + ' disponíveis · ' + Rewards.stars() + ' ganhas'));
+    if (Achv.notice.length) b.appendChild(h('div', { class: 'hint', text: 'Ajuste: ' + Achv.notice.length + ' conquista(s) estavam marcadas sem a meta atingida e voltaram para "em andamento" (' + Achv.notice.map((id) => (Achv.defs.find((d) => d.id === id) || { name: id }).name).join(', ') + '). As estrelas já recebidas continuam suas.' }));
     const row = (a) => {
       const f = a.fmt || fmtNum, extra = a.reward ? (a.at ? ' · +' : ' · recompensa: ') + a.reward + ' ⭐' : '';
       return h('div', { class: 'achv' + (a.at ? ' done' : '') },

@@ -27,7 +27,7 @@ const Daily = {
     let first = false;
     if (res.win) { if (!e.done) { e.done = true; first = true; e.bestMs = res.ms; } else if (!e.bestMs || res.ms < e.bestMs) e.bestMs = res.ms; }
     d[key] = e;
-    const keys = Object.keys(d).sort(); while (keys.length > 60) delete d[keys.shift()];
+    const keys = Object.keys(d).sort(); while (keys.length > 400) delete d[keys.shift()];       // guarda ~13 meses (a conquista "Semana de desafios" depende desta contagem e não pode encolher)
     Store.setJSON('daily', d);
     if (first) Rewards.grant('daily:' + key, 1);
     return { first, entry: e };

@@ -89,3 +89,8 @@ Ordem de carga: `crypto → storage → … → profiles → … → backup → 
 
 ## Testes
 `node --test tests/*.test.js` (JavaScript) e as classes Java puras em `tests/java` (ver o workflow `.github/workflows/release.yml`).
+
+## Conquistas: consistência (v1.9.6)
+O progresso das conquistas é **derivado** das estatísticas; só a data de desbloqueio é guardada (`achv`). `Achv.reconcile` (chamado por `check`) devolve para "em andamento" qualquer conquista marcada sem a meta atingida
+(dado importado/alterado), guardando a data em `achvLost` (restaurada se a meta voltar a ser atingida; estrelas já recebidas não mudam). Sem estatísticas confiáveis (`games = 0`/ausentes) não mexe em nada.
+O histórico do desafio diário guarda ~400 dias (antes 60), pois a conquista "Semana de desafios" depende dessa contagem.

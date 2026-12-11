@@ -70,11 +70,11 @@ test('diário: restrições de regras são aplicadas (sem hold)', () => {
   const h = load(1); dailyGame(h, '2026-05-05', (o) => { o.rules = { noHold: true }; });
   const t = h.G().active.t; h.sb.hold(); assert.equal(h.G().held, null); assert.equal(h.G().active.t, t);
 });
-test('diário: armazenamento corrompido e histórico limitado a 60 dias', () => {
+test('diário: armazenamento corrompido e histórico limitado a 400 dias (antes 60: a contagem da conquista "Semana de desafios" podia encolher)', () => {
   assert.equal(D(load(1, { tetris_daily: '{bad' })).count(), 0);
   const h = load(1);
-  for (let d = 1; d <= 90; d++) D(h).record({ daily: '2026-' + String(1 + Math.floor((d - 1) / 28)).padStart(2, '0') + '-' + String(1 + ((d - 1) % 28)).padStart(2, '0'), win: true, ms: 1, score: 1 });
-  assert.equal(Object.keys(plain(D(h).load())).length, 60);
+  for (let d = 1; d <= 450; d++) { const dt = new Date(2025, 0, d); D(h).record({ daily: D(h).dateKey(dt), win: true, ms: 1, score: 1 }); }
+  assert.equal(Object.keys(plain(D(h).load())).length, 400);
   assert.equal(D(h).record({ daily: 'hack', win: true }), null);
 });
 
